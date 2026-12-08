@@ -105,6 +105,19 @@ The milestones map to the PLAN phases:
 - Hex integration
 - Docs and release
 
+## Agent workflow
+
+The repo-local Backlog workflows live under `.agents/skills/`:
+
+- `ship-backlog-task` — implement exactly one ticket through review and one
+  commit.
+- `drive-backlog-run` — owner-invoked orchestration of a bounded milestone run.
+- `groom-backlog` — owner-invoked, report-first backlog reconciliation.
+
+The hex package/generator/manpage/release skills are intentionally not copied:
+they encode hex-specific conventions. Compiler work here uses the PLAN and the
+integration contract instead.
+
 ## Development
 
 ```bash
