@@ -4,12 +4,18 @@ title: Add an FS-aware compiler for includes and extends
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
+updated_date: '2026-12-08T23:12:00Z'
 labels:
   - compiler
   - fs
 milestone: m-2
 dependencies:
   - TASK-1
+references:
+  - decision-11
+  - decision-3
+  - decision-12
+  - decision-17
 type: task
 ordinal: 5000
 ---
@@ -23,8 +29,14 @@ The current Preprocess(name, source) adapter cannot resolve sibling includes or 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 jade.New(fsys, opts...) exposes a compiler that accepts a template name and source and resolves includes/extends through the FS.
-- [ ] #2 Relative include paths, .jade/.pug parsing, raw CSS/JS/text includes, missing includes, and include cycles are covered by tests.
+- [ ] #2 Relative include paths, .pug (canonical) and .jade (alias) parsing, raw CSS/JS/text includes, missing includes, and include cycles are covered by tests.
 - [ ] #3 extends/block/append/prepend compose into valid html/template source and execute.
 - [ ] #4 The package-level Preprocess(name, source) remains compatible for callers without includes.
-- [ ] #5 A documented convention distinguishes page templates from include/base files so hex/view does not load duplicate definitions.
+- [ ] #5 The compiler does not require a page/include marker; every .pug file is an ordinary template and the caller chooses what to render.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Canonical extension is .pug; .jade is a compatibility alias (decision-12). decision-11 removes any page/include marker requirement.
+<!-- SECTION:NOTES:END -->

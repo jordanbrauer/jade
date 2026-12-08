@@ -20,6 +20,8 @@ Pug-shaped source  ->  html/template source  ->  HTML
 - A runtime compiler: templates are compiled at load time, then rendered by
   `html/template`.
 - Pug-shaped syntax with Go template expressions in the base dialect (A).
+- Canonical extension `.pug`; `.jade` remains a compatibility alias
+  (decision-12).
 - An optional, explicitly selected Go-expression translator (B) is planned.
 - A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
 - An FS-aware compiler for `include`/`extends` over `io/fs` (planned in the
@@ -45,9 +47,10 @@ renderer: `each` emits loop variables in comments, producing invalid
 The fork replaces the expression/scope model, adds executable tests, and keeps
 the compile-to-`html/template` architecture.
 
-See [`PLAN.md`](PLAN.md) for the design and the supported Pug subset, and
-[`docs/hex-integration.md`](docs/hex-integration.md) for the compiler/view
-boundary.
+See [`PLAN.md`](PLAN.md) for the design and the supported Pug subset,
+[`docs/decision-map.md`](docs/decision-map.md) for decision statuses and
+grooming questions, and [`docs/hex-integration.md`](docs/hex-integration.md) for
+the compiler/view boundary.
 
 ## Current usage
 
@@ -66,7 +69,7 @@ import (
 
 func main() {
 	source := []byte("p= .Message\n")
-	compiled, err := jade.Parse("hello.jade", source)
+	compiled, err := jade.Parse("hello.pug", source)
 	if err != nil {
 		panic(err)
 	}
@@ -139,6 +142,8 @@ fixtures.
 ## References
 
 - [PLAN.md](PLAN.md) — design, Pug subset, A/B expression path, risks.
+- [docs/decision-map.md](docs/decision-map.md) — decision statuses and grooming
+  questions.
 - [docs/hex-integration.md](docs/hex-integration.md) — compiler API and hex
   ownership boundary.
 - [hex](https://github.com/jordanbrauer/hex) — the framework that consumes

@@ -1,11 +1,13 @@
 # Hex integration contract
 
-**Status:** draft; Phase 0. This document defines the boundary between this
-compiler and hex. It is not an ADR and does not replace hex's decisions.
+**Status:** draft; Phase 0 complete (fork TASK-1). This document defines the
+target compiler API and the boundary between this compiler and hex. It is not
+an ADR and does not replace hex's decisions.
 
 Hex is at `github.com/jordanbrauer/hex`. The relevant hex plan is
 `backlog/docs/designs/doc-10 - Frontend-and-docs-artifact-pipeline.md`.
-Hex adoption is TASK-61; fork setup is TASK-114.
+Hex adoption is TASK-61; fork setup is fork TASK-1 (hex TASK-114 is the
+cross-reference).
 
 ## Ownership split
 
@@ -66,7 +68,10 @@ func (c *Compiler) Preprocess(name string, source []byte) (string, error)
 Requirements:
 
 - `Compile` and `Preprocess` return valid `html/template` source or an error.
-- Errors include the template name, line, and where practical column.
+- Compile errors include the template name, line, and where practical column.
+- Generated-template parse/execute errors are mapped back to the originating
+  Pug file and line where the emitted source retains a source map; unmapped
+  positions are reported honestly.
 - The compiler never panics on malformed input and never writes diagnostics
   into the rendered output.
 - `New` resolves includes/extends relative to the calling template's path over
@@ -79,24 +84,27 @@ Requirements:
 ## Filesystem and template-set semantics
 
 Hex/view walks a template tree and loads every file matching a registered
-extension. The compiler and hex must agree on:
+extension. Per fork decision-11, **views are untyped templates**: there is no
+page/include marker. Every `.pug` file (or `.jade` alias) is an ordinary
+template; the caller chooses which compiled template to render. Layout and
+include files are conventions, not compiler metadata.
 
-- how a page template is distinguished from an include/base template;
+The compiler and hex still must agree on:
+
 - how `extends`/`block` composition avoids duplicate top-level definitions;
 - how theme overlays resolve include paths (the FS supplied by the caller is
   authoritative; the compiler does not invent an overlay order);
 - whether a compiled file may reference another template by name or must be
   self-contained.
 
-These are integration decisions. The fork test suite must cover the chosen
-mechanism before hex adoption.
+The fork test suite must cover the chosen mechanism before hex adoption.
 
 ## Hex-side responsibilities
 
 Hex/view and hex/site own:
 
 - constructing the compiler over an `embed.FS`, `os.DirFS`, or merged theme FS;
-- registering preprocessors for `.jade`/`.pug`;
+- registering preprocessors for `.pug` (canonical) and `.jade` (alias);
 - template naming, `Render`, `Partial`, and `html/template` execution;
 - `template.FuncMap` registration and `RuntimeFuncMap` merging;
 - Lua/Teal/Fennel data files and Lua capability bridging;
@@ -112,7 +120,8 @@ None of that is a reason to add a hex dependency here.
 2. Swap `hex/view/jade` to the fork.
 3. Expose an FS-aware adapter (for example `viewjade.New(fsys)`).
 4. Build `site/render`'s compiler over the theme overlay FS.
-5. Add a loop-bearing `.jade` theme test and the client-attribute fixture.
+5. Add a loop-bearing `.pug` theme test (with `.jade` alias coverage) and the
+   client-attribute fixture.
 6. Keep `html/template` the default; treat Jade as opt-in.
 7. Add `--templating jade` to the generator only after the compiler and
    fixture pass.
@@ -120,6 +129,7 @@ None of that is a reason to add a hex dependency here.
 ## Cross-references
 
 - Fork design: [`PLAN.md`](../PLAN.md)
+- Decision map: [`docs/decision-map.md`](decision-map.md)
 - Fork backlog: `backlog/`
 - Hex plan:
   `hex/backlog/docs/designs/doc-10 - Frontend-and-docs-artifact-pipeline.md`

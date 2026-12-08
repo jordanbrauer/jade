@@ -4,12 +4,17 @@ title: Inventory the Pug 3 subset and close the supported gaps
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:41:00Z'
+updated_date: '2026-12-08T23:03:00Z'
 labels:
   - compiler
   - docs
 milestone: m-3
 dependencies:
   - TASK-1
+references:
+  - decision-12
+  - decision-14
+  - decision-17
 type: task
 ordinal: 4000
 ---
@@ -27,3 +32,9 @@ PLAN.md defines an honest Pug 3 subset. Turn that matrix into executable coverag
 - [ ] #3 Unsupported constructs fail with file, line, and a useful message; none silently emit wrong HTML.
 - [ ] #4 No JavaScript execution or Go code generation is introduced.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Decision-14 (explicit unescaped output) and decision-17 (include/filter policy, proposed) are not yet fully represented in these ACs; grooming candidates.
+<!-- SECTION:NOTES:END -->

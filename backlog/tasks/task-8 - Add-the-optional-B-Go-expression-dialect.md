@@ -4,12 +4,15 @@ title: Add the optional B Go-expression dialect
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
+updated_date: '2026-12-08T23:03:00Z'
 labels:
   - compiler
   - expressions
 milestone: m-3
 dependencies:
   - TASK-1
+references:
+  - decision-16
 type: task
 ordinal: 8000
 ---
@@ -27,3 +30,9 @@ After dialect A is correct, add an Amber-style Go-expression front end that tran
 - [ ] #3 Unsupported expressions (index/slice, closures, statements) produce explicit diagnostics or documented helper calls.
 - [ ] #4 Runtime helpers are available through a documented RuntimeFuncMap and covered by execution tests.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Blocked until decision-16 (B expression subset) moves from proposed to accepted.
+<!-- SECTION:NOTES:END -->

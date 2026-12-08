@@ -4,12 +4,18 @@ title: Publish the compiler API and hex integration contract
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
+updated_date: '2026-12-08T23:12:00Z'
 labels:
   - docs
   - api
 milestone: m-4
 dependencies:
   - TASK-1
+references:
+  - decision-11
+  - decision-13
+  - decision-15
+  - decision-3
 type: task
 ordinal: 9000
 ---

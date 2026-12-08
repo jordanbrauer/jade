@@ -4,7 +4,8 @@
 reference; the fork backlog is the plan of record for compiler work.
 **Date:** 2026-12-08
 **Revised:** 2026-12-08 — reconciled with hex `doc-10`/TASK-114/TASK-61; added
-the repository split, backlog boundary and page-vs-include rule.
+the repository split, backlog boundary and page-vs-include rule. Phase 0 is
+now marked complete and stale references are cleaned up.
 **Scope:** the `jordanbrauer/jade` fork, plus the hand-off to `hex/view` and
 `hex/site`. This document records the design discussion that started from
 hex TASK-114/TASK-61; it is not an ADR. Fork decisions live in the fork
@@ -25,6 +26,9 @@ implementation. The goal is:
 It exists to give hex a nicer presentation-layer syntax for layouts, themes,
 and pages, and to be a reference implementation for `hex/view/jade` and
 `hex/site/render`.
+
+**Canonical extension:** `.pug` with Pug syntax. `.jade` remains a compatibility
+alias (fork decision-12); upstream `.jade` fixtures stay useful coverage.
 
 Amber (`github.com/eknkc/amber`) is the primary reference implementation for
 the compiler — not a dependency, and not a base to fork. Amber proves that a
@@ -83,16 +87,22 @@ The canonical hex-side planning map is
 | D5 | **The server owns state.** Templates render server-supplied view models. Live/reactive behaviour belongs in HTMX/SSE/actors, not in template logic. | Direction |
 | D6 | **Full Pug 3 compatibility is a non-goal.** We ship an honest, documented subset and fail unsupported constructs with source diagnostics. | Accepted |
 | D7 | **Keep an AST/emitter seam** so a Lua expression/render backend can be added later without rewriting the parser. | Accepted |
-| D8 | **Module path becomes `github.com/jordanbrauer/jade`; package name stays `jade`.** Keep `Preprocess(name, source)` working for `hex/view/jade`. | Accepted (TASK-114) |
+| D8 | **Module path becomes `github.com/jordanbrauer/jade`; package name stays `jade`.** Keep `Preprocess(name, source)` working for `hex/view/jade`. | Accepted (fork TASK-1; hex TASK-114 cross-reference) |
 | D9 | **hex keeps `html/template` as the default.** Jade is opt-in until loops, includes, and theme tests are proven. | Accepted (decision-9) |
 | D10 | **Lua is staged:** Lua-backed funcs first, Lua expressions later, a Lua render engine only if needed. No commitment beyond L1 yet. | Proposed |
 | D11 | **Fork and diverge from upstream** after the emitter rewrite; upstream fixes are best-effort cherry-picks, not a merge obligation. | Proposed |
 | D12 | **Templates are trusted app code.** Third-party themes loaded as executable Lua would be untrusted and blocked on sandboxing (hex decision-6). | Proposed |
 | D13 | **A then B.** Once the A compiler is correct, add an Amber-style Go-expression translator (B) as an optional expression dialect: bare identifiers, operators, comparisons, boolean logic, and a simple ternary translated to template funcs. | Planned |
 | D14 | **Amber is the reference, not a dependency.** Borrow the expression-translator pattern, `each`/range emission, and inheritance/inlining model; do not adopt Amber's syntax, old parser, or global `FuncMap`. | Accepted |
-| D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted |
+| D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted planning direction; fork decision-15 proposed (grooming) |
 | D16 | **Lua/Teal/Fennel data files can sit next to templates.** A `data.lua`/`data.tl`/`data.fnl` executes at load time and its globals bind into the template: functions become template funcs, variables become template data, Algernon-style. Caching and state pooling are later performance work. | Proposed |
 | D17 | **This repo is the compiler, not the view engine.** It owns Pug syntax, AST, scope/binding, expression translation, and emission to `html/template` source. `hex/view` owns template sets, funcs, data, Lua/Teal/Fennel binding, caching, reload, and integration. | Accepted |
+
+> **Decision numbering:** PLAN D-rows and fork Backlog decision IDs are
+> independent namespaces. Fork decisions 11–17 are not PLAN D11–D17. See
+> [`docs/decision-map.md`](docs/decision-map.md) for the mapping, statuses and
+> grooming questions. D15's planning direction and fork decision-15's proposed
+> status are a known reconciliation item, not a settled status change.
 
 ---
 
@@ -153,7 +163,7 @@ There are two additional integration gaps:
 
 The relevant hex backlog:
 
-- **TASK-114** — do the fork work (module, CI, backlog, renderer decision).
+- **TASK-114** — hex-side cross-reference for the fork setup; completed here as fork TASK-1.
 - **TASK-61** — hex-side adoption, loop verification, theme conversion.
 - **TASK-85** — icebox: Jade as a `hex make frontend` option.
 - **decision-9** — theme rendering goes through `hex/view`; default theme
@@ -478,11 +488,10 @@ Include resolution rules:
 - Missing includes and include cycles are startup errors.
 - Theme overlays are resolved by the FS the caller passes; the compiler does
   not invent a second overlay order.
-- **Page vs include/base:** hex/view loads every file matching a template
-  extension. The compiler must make it possible to mark a file as an
-  include/base (not a page) or emit composition that avoids duplicate
-  top-level definitions. That convention belongs to hex integration; the fork
-  tests must cover it before adoption.
+- **No page/include marker:** every `.pug` file is an ordinary template; the
+  caller chooses what to render. Includes and base/layout files are
+  conventions, not compiler metadata. The compiler emits plain source and does
+  not add page markers or duplicate top-level definitions. See decision-11.
 
 If the existing `view.Preprocessor` signature proves too limiting (for
 example, a preprocessor needs to load sibling files), the preferred change is
@@ -494,7 +503,7 @@ not a fork-specific hack.
 Every unsupported construct gets a real error, not silent mangling:
 
 ```text
-pages/home.jade:12:3: unbuffered JavaScript is not supported; use a Go
+pages/home.pug:12:3: unbuffered JavaScript is not supported; use a Go
 template action (`- $x := .Value`) or move the logic into a Go/Lua function
 ```
 
@@ -546,28 +555,22 @@ Two consequences worth keeping straight:
 
 ## 6. Phases and acceptance criteria
 
-### Phase 0 — Fork hygiene (TASK-114)
+### Phase 0 — Fork hygiene (TASK-1; hex TASK-114 cross-reference)
 
-- Rename module to `github.com/jordanbrauer/jade`; package stays `jade`.
-- Bump the Go directive to match hex (currently `go 1.26.11` in
-  `hex/go.mod`) or the newest supported toolchain.
-- Add minimal CI: build, test, vet, gofmt, lint.
-- Add a README that states the scope honestly:
-  - Pug-shaped syntax → `html/template` source → HTML.
-  - No JavaScript execution.
-  - No Go code generation.
-  - Honest Pug subset; link to the support matrix and backlog.
-- Preserve upstream LICENSE and add a provenance/NOTICE note.
-- Initialize the fork backlog (milestones, decisions, tasks) and seed it from
-  the upstream `testdata/v1` + `testdata/v2` suites, the known `each`/ref
-  bugs, and a Pug 3 feature inventory.
-- Retire `cmd/jade` and its Go-codegen fixtures, or move them under a clearly
-  marked legacy area outside the supported build. Drop `golang.org/x/tools`
-  if it was only used for codegen.
-- No hex code changes in this phase.
+**Status: complete.** The fork is initialized in commit `c84a879`.
 
-**Done when:** `go build ./...`, `go test ./...`, and the new CI are green; the
-README and backlog say what this fork is; no codegen path is advertised.
+- Renamed the module to `github.com/jordanbrauer/jade`; package stays `jade`.
+- Pinned the Go directive to `1.26.11`, matching hex.
+- Added CI: gofmt, vet, build, and `go test -race`.
+- Replaced the README with the honest fork scope, non-goals, and status.
+- Preserved the upstream LICENSE and provenance.
+- Initialized the fork backlog with milestones, decisions, and compiler tasks.
+- Retired `cmd/jade` and its Go-codegen fixtures from the supported build;
+  removed `golang.org/x/tools`.
+- Made no hex repository changes.
+
+**Completed:** `go build ./...`, `go test ./...`, and CI are green; the README
+and backlog state what this fork is; no codegen path is advertised.
 
 ### Phase 1 — The v1 compiler
 
@@ -602,7 +605,7 @@ through `hex/view`, and unsupported constructs produce actionable errors.
 - Swap `hex/go.mod` and `hex/view/jade/jade.go` to
   `github.com/jordanbrauer/jade`; record the dependency justification.
 - Keep `viewjade.Preprocess` compatible, and add the FS-aware compiler path.
-- Add a loop-bearing `.jade` theme test in `hex/site/render`.
+- Add a loop-bearing `.pug` theme test in `hex/site/render` (`.jade` alias covered too).
 - Convert a real theme (docs/wiki and examples/wiki, or the agreed subset) to
   Jade with `extends`/`block` replacing `{{ define }}` partials, keeping the
   same view models.
@@ -945,12 +948,16 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 ### In this fork
 
-- `README.md` — scope statement (to be rewritten in Phase 0).
+- [`docs/decision-map.md`](docs/decision-map.md) — fork decision IDs, PLAN
+  mapping, statuses and grooming questions.
+- `README.md` — fork scope, status, usage, and non-goals.
 - `config.go`, `jade_node.go`, `jade_parse.go`, `jade_lex.go` — current
   emitter/parser/lexer.
 - `testdata/v1`, `testdata/v2` — upstream fixtures, including the broken
-  `each`/conditionals output.
-- `cmd/jade` — Go codegen mode, to be retired.
+  `each`/conditionals output. The codegen-specific filter fixtures were
+  retired with `cmd/jade`.
+- `cmd/jade` — retired in Phase 0; the Go-codegen mode and its fixtures are no
+  longer in the supported tree.
 
 ### In hex
 

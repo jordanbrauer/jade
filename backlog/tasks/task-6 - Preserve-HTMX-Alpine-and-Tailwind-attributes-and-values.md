@@ -4,12 +4,15 @@ title: Preserve HTMX, Alpine, and Tailwind attributes and values
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
+updated_date: '2026-12-08T23:03:00Z'
 labels:
   - compiler
   - frontend
 milestone: m-3
 dependencies:
   - TASK-1
+references:
+  - decision-15
 type: task
 ordinal: 6000
 ---
@@ -27,3 +30,9 @@ The default hex stack relies on HTMX, Alpine, and Tailwind attribute syntax. The
 - [ ] #3 Client-side JavaScript is never evaluated or rewritten.
 - [ ] #4 The fixture is part of the default test suite.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Blocked until decision-15 (attribute preservation) moves from proposed to accepted; PLAN D15 records the same direction.
+<!-- SECTION:NOTES:END -->
