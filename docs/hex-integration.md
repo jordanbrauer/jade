@@ -1,0 +1,128 @@
+# Hex integration contract
+
+**Status:** draft; Phase 0. This document defines the boundary between this
+compiler and hex. It is not an ADR and does not replace hex's decisions.
+
+Hex is at `github.com/jordanbrauer/hex`. The relevant hex plan is
+`backlog/docs/designs/doc-10 - Frontend-and-docs-artifact-pipeline.md`.
+Hex adoption is TASK-61; fork setup is TASK-114.
+
+## Ownership split
+
+| Concern | This repository | hex/view / hex/site |
+|---|---|---|
+| Pug lexer, parser, AST | yes | |
+| scope and binding pass | yes | |
+| expression dialect A and B | yes | |
+| includes, extends, block composition | yes | |
+| emit `html/template` source | yes | |
+| source-located compiler diagnostics | yes | |
+| template set discovery and naming | | yes |
+| `html/template` parsing/execution | | yes |
+| template funcs and `RuntimeFuncMap` merging | supplies compiler helpers | yes |
+| Lua/Teal/Fennel data files | | yes |
+| template caching and reload | | yes |
+| HTTP, assets, themes, site pages | | yes |
+| `hex make frontend --templating jade` | | yes |
+| theme conversion and loop-bearing theme tests | | yes |
+
+## Non-negotiable rule
+
+**This repository must not import hex.** The compiler is usable by any Go
+program. Tests compile Pug, parse the result with stdlib `html/template`, and
+execute it with fixture data.
+
+## API surface
+
+### Stable today
+
+```go
+func Parse(fname string, text []byte) (string, error)
+```
+
+The existing package-level `Preprocess` shape must remain usable:
+
+```go
+type Preprocessor func(name string, source []byte) (string, error)
+```
+
+Callers without includes can keep using it.
+
+### Planned compiler surface
+
+The exact names are finalized during the compiler work, but the contract is:
+
+```go
+// New builds an FS-aware compiler.
+func New(fsys fs.FS, opts ...Option) *Compiler
+
+// Compile compiles one template, resolving includes/extends through fsys.
+func (c *Compiler) Compile(name string, source []byte) (string, error)
+
+// Preprocess is the hex/view.Preprocessor-compatible method.
+func (c *Compiler) Preprocess(name string, source []byte) (string, error)
+```
+
+Requirements:
+
+- `Compile` and `Preprocess` return valid `html/template` source or an error.
+- Errors include the template name, line, and where practical column.
+- The compiler never panics on malformed input and never writes diagnostics
+  into the rendered output.
+- `New` resolves includes/extends relative to the calling template's path over
+  the supplied `fs.FS`; the caller controls overlays.
+- The optional B dialect is selected explicitly; A-mode output is unchanged
+  when B is off.
+- B runtime helpers are exposed through a documented `RuntimeFuncMap` that
+  hex/view can merge with app funcs.
+
+## Filesystem and template-set semantics
+
+Hex/view walks a template tree and loads every file matching a registered
+extension. The compiler and hex must agree on:
+
+- how a page template is distinguished from an include/base template;
+- how `extends`/`block` composition avoids duplicate top-level definitions;
+- how theme overlays resolve include paths (the FS supplied by the caller is
+  authoritative; the compiler does not invent an overlay order);
+- whether a compiled file may reference another template by name or must be
+  self-contained.
+
+These are integration decisions. The fork test suite must cover the chosen
+mechanism before hex adoption.
+
+## Hex-side responsibilities
+
+Hex/view and hex/site own:
+
+- constructing the compiler over an `embed.FS`, `os.DirFS`, or merged theme FS;
+- registering preprocessors for `.jade`/`.pug`;
+- template naming, `Render`, `Partial`, and `html/template` execution;
+- `template.FuncMap` registration and `RuntimeFuncMap` merging;
+- Lua/Teal/Fennel data files and Lua capability bridging;
+- caching, reload, and live-reload swaps;
+- the frontend generator option and its HTMX/Alpine/Tailwind fixture;
+- docs theme adoption and loop-bearing integration tests.
+
+None of that is a reason to add a hex dependency here.
+
+## Adoption checklist (hex side)
+
+1. Pin a tagged fork version in `hex/go.mod`.
+2. Swap `hex/view/jade` to the fork.
+3. Expose an FS-aware adapter (for example `viewjade.New(fsys)`).
+4. Build `site/render`'s compiler over the theme overlay FS.
+5. Add a loop-bearing `.jade` theme test and the client-attribute fixture.
+6. Keep `html/template` the default; treat Jade as opt-in.
+7. Add `--templating jade` to the generator only after the compiler and
+   fixture pass.
+
+## Cross-references
+
+- Fork design: [`PLAN.md`](../PLAN.md)
+- Fork backlog: `backlog/`
+- Hex plan:
+  `hex/backlog/docs/designs/doc-10 - Frontend-and-docs-artifact-pipeline.md`
+- Hex adoption: TASK-61
+- Hex generator option: TASK-85
+- Hex theme rendering decision: decision-9

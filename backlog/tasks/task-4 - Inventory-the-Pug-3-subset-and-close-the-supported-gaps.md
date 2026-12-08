@@ -1,0 +1,29 @@
+---
+id: TASK-4
+title: Inventory the Pug 3 subset and close the supported gaps
+status: To Do
+assignee: []
+created_date: '2026-12-08T22:41:00Z'
+labels:
+  - compiler
+  - docs
+milestone: m-3
+dependencies:
+  - TASK-1
+type: task
+ordinal: 4000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+PLAN.md defines an honest Pug 3 subset. Turn that matrix into executable coverage and explicit diagnostics for unsupported constructs, including attr spread, while/for, JS expressions, filters, and unescaped interpolation.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A documented support matrix lists supported, restricted, and rejected Pug constructs.
+- [ ] #2 Every supported row has at least one execution or diagnostic test.
+- [ ] #3 Unsupported constructs fail with file, line, and a useful message; none silently emit wrong HTML.
+- [ ] #4 No JavaScript execution or Go code generation is introduced.
+<!-- AC:END -->

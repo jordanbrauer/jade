@@ -5,7 +5,7 @@ import (
 	"io/ioutil"
 
 	"github.com/Joker/hpp"
-	"github.com/Joker/jade"
+	"github.com/jordanbrauer/jade"
 )
 
 func main() {

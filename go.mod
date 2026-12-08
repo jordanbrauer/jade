@@ -1,9 +1,7 @@
-module github.com/Joker/jade
+module github.com/jordanbrauer/jade
 
-go 1.14
+go 1.26.11
 
-require (
-	github.com/Joker/hpp v1.0.0
-	github.com/valyala/bytebufferpool v1.0.0 // indirect
-	golang.org/x/tools v0.1.9
-)
+require github.com/Joker/hpp v1.0.0
+
+require golang.org/x/net v0.0.0-20211015210444-4f30a5c0130f // indirect

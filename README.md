@@ -1,250 +1,136 @@
-# Jade.go - template engine for Go (golang)  
-Package jade (github.com/Joker/jade) is a simple and fast template engine implementing Jade/Pug template.  
-Jade precompiles templates to Go code or generates html/template.  
-Now Jade-lang is renamed to [Pug template engine](https://pugjs.org/language/tags.html).  
+# jade — Pug-shaped templates for Go
 
-[![GoDoc](https://godoc.org/github.com/Joker/jade?status.svg)](https://pkg.go.dev/github.com/Joker/jade#section-documentation) [![Go Report Card](https://goreportcard.com/badge/github.com/Joker/jade)](https://goreportcard.com/report/github.com/Joker/jade)
+**Status:** early fork; Phase 0 (repository hygiene) is complete. Compiler work
+is next. Not yet production-ready and not yet tagged for hex adoption.
 
-## Jade/Pug syntax
-example:
+`jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
+that compiles a documented **Pug-shaped** template syntax to Go
+`html/template` source. Go's `html/template` still parses and executes the
+result, so contextual escaping stays in charge.
 
-```jade
-//-  :go:func Index(pageTitle string, youAreUsingJade bool)
+The goal is a pleasant presentation-layer syntax for Go server-rendered apps
+and documentation themes — not a Pug/JavaScript implementation.
 
-mixin for(golang)
-    #cmd Precompile jade templates to #{golang} code.
-
-doctype html
-html(lang="en")
-    head
-        title= pageTitle
-        script(type='text/javascript').
-            if(question){
-                answer(40 + 2)
-            }
-    body
-        h1 Jade - template engine
-            +for('Go')
-
-        #container.col
-            if youAreUsingJade
-                p You are amazing
-            else
-                p Get on it!
-            p.
-                Jade/Pug is a terse and simple
-                templating language with
-                a #[strong focus] on performance 
-                and powerful features.
+```text
+Pug-shaped source  ->  html/template source  ->  HTML
 ```
 
-becomes
+## What this is
 
-```html
-<!DOCTYPE html>
-<html lang="en">
-    <head>
-        <title>Jade.go</title>
-        <script type="text/javascript">
-            if(question){
-                answer(40 + 2)
-            }
-        </script>
-    </head>
-    <body>
-        <h1>Jade - template engine
-            <div id="cmd">Precompile jade templates to Go code.</div>
-        </h1>
-        <div id="container" class="col">
-            <p>You are amazing</p>
-            <p>
-                Jade/Pug is a terse and simple
-                templating language with
-                a <strong>focus</strong> on performance 
-                and powerful features.
-            </p>
-        </div>
-    </body>
-</html>
-```
+- A runtime compiler: templates are compiled at load time, then rendered by
+  `html/template`.
+- Pug-shaped syntax with Go template expressions in the base dialect (A).
+- An optional, explicitly selected Go-expression translator (B) is planned.
+- A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
+- An FS-aware compiler for `include`/`extends` over `io/fs` (planned in the
+  compiler work; the current package-level API is the upstream `Parse`).
+- A library that hex can consume through a thin adapter.
 
-Here are additional [examples](https://github.com/Joker/jade/tree/master/example) and [test cases](https://github.com/Joker/jade/tree/master/testdata/v2).
+## What this is not
 
-## Installation
-Install [jade compiler](https://github.com/Joker/jade/tree/master/cmd/jade)
-```console
-go install github.com/Joker/jade/cmd/jade@latest
-```
-or github.com/Joker/jade package
-```console
-go get -u github.com/Joker/jade
-```
+- Not a JavaScript runtime and not a Pug/JS semantics implementation.
+- Not a Go code generator. The upstream `cmd/jade` mode is retired.
+- Not full Pug 3 compatibility. We ship an honest subset and fail unsupported
+  constructs with source-located diagnostics.
+- Not a replacement for `html/template`'s escaping or Go's expression
+  semantics.
+- Not the hex view engine. `hex/view` owns template sets, funcs, data files,
+  Lua/Teal/Fennel integration, caching and site rendering.
 
-## Example usage
+## Why fork
 
-### jade compiler
-```console
-jade -writer -pkg=main hello.jade
-```
+Upstream v1.1.3's `html/template` mode is a text emitter, not a working Pug
+renderer: `each` emits loop variables in comments, producing invalid
+`html/template`, and upstream tests compare emitted text without executing it.
+The fork replaces the expression/scope model, adds executable tests, and keeps
+the compile-to-`html/template` architecture.
 
-jade command[^1] precompiles _hello.jade_ to _hello.jade.go_  
+See [`PLAN.md`](PLAN.md) for the design and the supported Pug subset, and
+[`docs/hex-integration.md`](docs/hex-integration.md) for the compiler/view
+boundary.
 
-`hello.jade`
-```
-:go:func(arg) word string
-doctype 5
-html
-    body
-        p Hello #{word}!
-```
+## Current usage
 
-`hello.jade.go`
-```go
-// Code generated by "jade.go"; DO NOT EDIT.
-package main
-
-import "io"
-
-const (
-    hello__0 = `<!DOCTYPE html><html><body><p>Hello `
-    hello__1 = `!</p></body></html>`
-)
-func Jade_hello(word string, wr io.Writer) {
-    buffer := &WriterAsBuffer{wr}
-    buffer.WriteString(hello__0)
-    WriteEscString(word, buffer)
-    buffer.WriteString(hello__1)
-}
-```
-
-`main.go`
-```go
-package main
-//go:generate jade -pkg=main -writer hello.jade
-
-import "net/http"
-
-func main() {
-    http.HandleFunc("/", func(wr http.ResponseWriter, req *http.Request) {
-        Jade_hello("jade", wr)
-    })
-    http.ListenAndServe(":8080", nil)
-}
-```
-
-output at localhost:8080
-```html
-<!DOCTYPE html><html><body><p>Hello jade!</p></body></html>
-```
-
-### github.com/Joker/jade package
-generate [`html/template`](https://pkg.go.dev/html/template#hdr-Introduction) at runtime
-(This case is slightly slower and doesn't support[^2] all features of Jade.go)
+The package currently preserves the upstream `Parse` entry point:
 
 ```go
 package main
 
 import (
-    "fmt"
-    "html/template"
-    "net/http"
+	"bytes"
+	"fmt"
+	"html/template"
 
-    "github.com/Joker/hpp" // Prettify HTML
-    "github.com/Joker/jade"
+	"github.com/jordanbrauer/jade"
 )
 
-func handler(w http.ResponseWriter, r *http.Request) {
-    jadeTpl, _ := jade.Parse("jade", []byte("doctype 5\n html: body: p Hello #{.Word} !"))
-    goTpl, _ := template.New("html").Parse(jadeTpl)
-
-    fmt.Printf("output:%s\n\n", hpp.PrPrint(jadeTpl))
-    goTpl.Execute(w, struct{ Word string }{"jade"})
-}
-
 func main() {
-    http.HandleFunc("/", handler)
-    http.ListenAndServe(":8080", nil)
+	source := []byte("p= .Message\n")
+	compiled, err := jade.Parse("hello.jade", source)
+	if err != nil {
+		panic(err)
+	}
+
+	tmpl := template.Must(template.New("hello").Parse(compiled))
+
+	var out bytes.Buffer
+	if err := tmpl.Execute(&out, map[string]string{"Message": "hi"}); err != nil {
+		panic(err)
+	}
+
+	fmt.Println(out.String())
 }
 ```
 
-console output
-```html
-<!DOCTYPE html>
-<html>
-    <body>
-        <p>Hello {{.Word}} !</p>
-    </body>
-</html>
+The FS-aware compiler API (`jade.New(fsys, ...)`), executable fixture suite
+and Go-expression dialect are tracked in the backlog.
+
+## Backlog
+
+This repository uses [Backlog.md](backlog/config.yml). Compiler work only —
+hex adoption lives in the hex repository.
+
+```bash
+backlog task list --plain
+backlog milestone list --plain
+backlog decision list --plain
 ```
 
-output at localhost:8080
-```html
-<!DOCTYPE html><html><body><p>Hello jade !</p></body></html>
+The milestones map to the PLAN phases:
+
+- Fork hygiene
+- Parser parity
+- HTML renderer
+- Pug 3 gaps
+- Hex integration
+- Docs and release
+
+## Development
+
+```bash
+gofmt -l .
+go vet ./...
+go build ./...
+go test ./...
 ```
 
-## Performance
-The data of chart comes from [SlinSo/goTemplateBenchmark](https://github.com/SlinSo/goTemplateBenchmark).
-![chart](https://user-images.githubusercontent.com/11617/141963788-3bf16698-c41e-4dc7-9f11-80d9473009ad.png)
+CI runs the same checks on pushes and pull requests.
 
-## Custom filter  :go
-This filter is used as helper for command line tool  
-(to set imports, function name and parameters).  
-Filter may be placed at any nesting level.  
-When Jade used as library :go filter is not needed.  
+## Provenance and license
 
-### Nested filter  :func
-```
-:go:func
-    CustomNameForTemplateFunc(any []int, input string, args map[string]int)
+This repository is a fork of Joker/jade at `2a11849` (2023), which is MIT
+licensed. The upstream `LICENSE.md` is preserved. The fork keeps the
+compile-to-`html/template` path and retires the Go-codegen command and its
+fixtures.
 
-:go:func(name)
-    OnlyCustomNameForTemplateFunc
+## References
 
-:go:func(args)
-    (only string, input float32, args uint)
-```
-
-### Nested filter  :import
-```
-:go:import
-    "github.com/Joker/jade"
-    github.com/Joker/hpp
-```
-
-#### note
-[^1]:
-    `Usage: ./jade [OPTION]... [FILE]...`  
-    ```
-    -basedir string
-            base directory for templates (default "./")
-    -d string
-            directory for generated .go files (default "./")
-    -fmt
-            HTML pretty print output for generated functions
-    -inline
-            inline HTML in generated functions
-    -pkg string
-            package name for generated files (default "jade")
-    -stdbuf
-            use bytes.Buffer  [default bytebufferpool.ByteBuffer]
-    -stdlib
-            use stdlib functions
-    -writer
-            use io.Writer for output
-    ```
-[^2]:
-    Runtime `html/template` generation doesn't support the following features:  
-    `=>` means it generate the folowing template  
-    ```
-	for                =>  "{{/* %s, %s */}}{{ range %s }}"
-	for if             =>  "{{ if gt len %s 0 }}{{/* %s, %s */}}{{ range %s }}"
-
-	multiline code     =>  "{{/* %s */}}"
-	inheritance block  =>  "{{/* block */}}"
-
-	case statement     =>  "{{/* switch %s */}}"
-	when               =>  "{{/* case %s: */}}"
-	default            =>  "{{/* default: */}}"
-    ```
-    You can change this behaviour in [`config.go`](https://github.com/Joker/jade/blob/master/config.go#L24) file.  
-    Partly this problem can be solved by [custom](https://pkg.go.dev/text/template#example-Template-Func) functions.  
+- [PLAN.md](PLAN.md) — design, Pug subset, A/B expression path, risks.
+- [docs/hex-integration.md](docs/hex-integration.md) — compiler API and hex
+  ownership boundary.
+- [hex](https://github.com/jordanbrauer/hex) — the framework that consumes
+  this compiler.
+- [Amber](https://github.com/eknkc/amber) — reference for compiling a
+  Jade-like syntax and a Go expression subset to `html/template`; not a
+  dependency.
+- [Pug language reference](https://pugjs.org/language/)
