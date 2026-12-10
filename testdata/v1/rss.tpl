@@ -6,12 +6,12 @@
     <link href="http://google.com"/>
     <lastbuilddate>Mon, 06 Sep 2010 00:01:00 +0000</lastbuilddate>
     <pubdate>Mon, 06 Sep 2009 16:45:00 +0000</pubdate>
-    {{/* _, item */}}{{ range items }}
+    {{ range $item := items }}
     <item>
-        <title>{{ item.title }}</title>
-        <description>{{ item.description }}</description>
+        <title>{{ $item.title }}</title>
+        <description>{{ $item.description }}</description>
         <link/>
-        {{ item.link }}
+        {{ $item.link }}
     </item>
     {{ end }}
 </channel>

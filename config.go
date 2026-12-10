@@ -23,11 +23,11 @@ var (
 	cond__unless = "{{ if not %s }}"
 	cond__case   = "{{/* switch %s */}}"
 	cond__while  = "{{ range %s }}"
-	cond__for    = "{{/* %s, %s */}}{{ range %s }}"
+	cond__for    = "{{ range %s := %s }}"
+	cond__for_kv = "{{ range %s, %s := %s }}"
 	cond__end    = "{{ end }}"
 
-	cond__for_if   = "{{ if gt len %s 0 }}{{/* %s, %s */}}{{ range %s }}"
-	code__for_else = "{{ end }}{{ else }}"
+	code__for_else = "{{ else }}"
 
 	code__longcode  = "{{/* %s */}}"
 	code__buffered  = "{{ %s }}"
@@ -69,8 +69,8 @@ type ReplaseTokens struct {
 	CondCase   string
 	CondWhile  string
 	CondFor    string
+	CondForKV  string
 	CondEnd    string
-	CondForIf  string
 
 	CodeForElse   string
 	CodeLongcode  string
@@ -140,11 +140,11 @@ func Config(c ReplaseTokens) {
 	if c.CondFor != "" {
 		cond__for = c.CondFor
 	}
+	if c.CondForKV != "" {
+		cond__for_kv = c.CondForKV
+	}
 	if c.CondEnd != "" {
 		cond__end = c.CondEnd
-	}
-	if c.CondForIf != "" {
-		cond__for_if = c.CondForIf
 	}
 	if c.CodeForElse != "" {
 		code__for_else = c.CodeForElse

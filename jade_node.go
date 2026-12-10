@@ -286,9 +286,11 @@ func (l *tagNode) CopyTag() *tagNode {
 		return l
 	}
 	n := l.tr.newTag(l.pos, l.TagName, l.tagType)
-	n.AttrCode = l.AttrCode
-	n.AttrName = l.AttrName
-	n.AttrUesc = l.AttrUesc
+	// Copy the attribute slices: mixin bodies are copied per use and the
+	// binding pass rewrites attributes in place.
+	n.AttrCode = append([]string(nil), l.AttrCode...)
+	n.AttrName = append([]string(nil), l.AttrName...)
+	n.AttrUesc = append([]bool(nil), l.AttrUesc...)
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
 	}
@@ -309,6 +311,13 @@ type condNode struct {
 	Nodes    []node
 	cond     string
 	condType itemType
+
+	// Set by the binding pass for each/range nodes: the range expression and
+	// the Go template variable names declared for the loop (already
+	// `$`-prefixed and unique within the visible scopes).
+	forExpr string
+	forVal  string
+	forKey  string
 }
 
 func (t *tree) newCond(pos pos, cond string, condType itemType) *condNode {
@@ -338,17 +347,14 @@ func (l *condNode) WriteIn(b io.Writer) {
 		fmt.Fprintf(b, cond__case, l.cond)
 	case itemWhile:
 		fmt.Fprintf(b, cond__while, l.cond)
-	case itemFor, itemEach:
-		if k, v, name, ok := l.parseForArgs(); ok {
-			fmt.Fprintf(b, cond__for, k, v, name)
-		} else {
+	case itemFor, itemEach, itemForIfNotContain:
+		switch {
+		case l.forVal == "":
 			fmt.Fprintf(b, "\n{{ Error malformed each: %s }}", l.cond)
-		}
-	case itemForIfNotContain:
-		if k, v, name, ok := l.parseForArgs(); ok {
-			fmt.Fprintf(b, cond__for_if, name, k, v, name)
-		} else {
-			fmt.Fprintf(b, "\n{{ Error malformed each: %s }}", l.cond)
+		case l.forKey == "":
+			fmt.Fprintf(b, cond__for, l.forVal, l.forExpr)
+		default:
+			fmt.Fprintf(b, cond__for_kv, l.forKey, l.forVal, l.forExpr)
 		}
 	default:
 		fmt.Fprintf(b, "{{ Error Cond %s }}", l.cond)
@@ -391,6 +397,9 @@ func (l *condNode) CopyCond() *condNode {
 		return l
 	}
 	n := l.tr.newCond(l.pos, l.cond, l.condType)
+	n.forExpr = l.forExpr
+	n.forVal = l.forVal
+	n.forKey = l.forKey
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
 	}

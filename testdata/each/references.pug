@@ -1,0 +1,9 @@
+// val must stay val inside this comment
+ul
+  each val in .Items
+    // val must stay val inside this comment too
+    li(data-val=val)= printf "val=%s %s" val val
+
+each Name in .Users
+  p= Name.Name
+  p= $.Name

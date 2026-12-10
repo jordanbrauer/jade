@@ -1,0 +1,13 @@
+if .Show
+  ul.shown
+    each val in .Items
+      li= val
+else
+  p hidden
+
+ul.users
+  each user in .Users
+    if eq user.Name "Ada"
+      li.ada= user.Email
+    else
+      li.other= user.Name

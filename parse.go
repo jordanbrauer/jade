@@ -23,6 +23,7 @@ type tree struct {
 
 	mixin map[string]*mixinNode
 	block map[string]*listNode
+	bound bool // binding pass applied; see bind()
 
 	fs http.FileSystem // embedded file system
 }
@@ -131,6 +132,7 @@ func (t *tree) recover(errp *error) {
 
 func (t *tree) Parse(text []byte) (tree *tree, err error) {
 	defer t.recover(&err)
+	t.bound = false
 	t.lex = lex(t.Name, text)
 	t.text = string(text)
 	t.topParse()

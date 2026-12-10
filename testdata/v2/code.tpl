@@ -2,8 +2,8 @@
 <li>item</li>
 {{/* } */}}{{/* 
 var list = []string{"Uno", "Dos", "Tres",
-        "Cuatro", "Cinco", "Seis"} */}}{{/* _, item */}}{{ range list }}
-<li>{{ item }}</li>
+        "Cuatro", "Cinco", "Seis"} */}}{{ range $item := list }}
+<li>{{ $item }}</li>
 {{ end }}
 <p>{{ "This code is 
     <escaped>!" }}

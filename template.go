@@ -82,5 +82,6 @@ func ParseFileFromFileSystem(fname string, fs http.FileSystem) (str string, err 
 }
 
 func (t *tree) WriteIn(b io.Writer) {
+	t.bind()
 	t.Root.WriteIn(b)
 }

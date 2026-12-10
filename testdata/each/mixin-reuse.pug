@@ -1,0 +1,8 @@
+mixin item(href)
+  a(href=href)= href
+
+each href in .Items
+  +item(href)
+
+div.reused
+  +item(.Name)

@@ -1,13 +1,13 @@
-<ul>{{/* _, val */}}{{ range []int{1, 2, 3, 4, 5} }}
-    <li>{{ val }}</li>
+<ul>{{ range $val := []int{1, 2, 3, 4, 5} }}
+    <li>{{ $val }}</li>
     {{ end }}
 </ul>
-<ul>{{/* index, val */}}{{ range []string{"zero", "one", "two"} }}
-    <li>{{ strconv.Itoa(index) + ": " + val }}</li>
+<ul>{{ range $index, $val := []string{"zero", "one", "two"} }}
+    <li>{{ strconv.Itoa($index) + ": " + $val }}</li>
     {{ end }}
 </ul>
-<ul>{{/* index, val */}}{{ range map[int]string{1:"one",2:"two",3:"three"} }}
-    <li>{{ strconv.Itoa(index) + ": " + val }}</li>
+<ul>{{ range $index, $val := map[int]string{1:"one",2:"two",3:"three"} }}
+    <li>{{ strconv.Itoa($index) + ": " + $val }}</li>
     {{ end }}
 </ul>
 {{/*  
@@ -20,15 +20,14 @@
    }
  var values = []string{}
 */}}
-<ul>
-    {{/* _, val */}}{{ range qfs(len(values)>0, values, []string{"There are no values"}) }}
-    <li>{{ val }}</li>
+<ul>{{ range $val := qfs(len(values)>0, values, []string{"There are no values"}) }}
+    <li>{{ $val }}</li>
     {{ end }}
 </ul>
 {{/* var values1 = []string{} */}}
-<ul>{{ if gt len values1 0 }}{{/* _, val */}}{{ range values1 }}
-    <li>{{ val }}</li>
-    {{ end }}{{ else }}
+<ul>{{ range $val := values1 }}
+    <li>{{ $val }}</li>
+    {{ else }}
     <li>There are no values1</li>
     {{ end }}
 </ul>
