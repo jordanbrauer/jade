@@ -6,19 +6,49 @@ import (
 	"reflect"
 )
 
-// RuntimeFuncMap returns the template functions dialect B source relies on:
+// SafeHTML marks v as trusted HTML for Pug's explicit unescaped-output forms:
+// unescaped interpolation (!{expr}) and unescaped buffered code (!= expr).
+// Dialect A and dialect B source that uses either form calls this helper, so
+// merging RuntimeFuncMap is required for those templates.
 //
+// The marker is deliberately blunt: it converts whatever v is — a plain
+// string, a template.HTML, or any value fmt.Sprint can format — into
+// template.HTML, so the rendered value bypasses html/template's HTML text
+// escaping. That is the documented escape hatch (decision-14), not a default:
+// #{} and = keep html/template's contextual escaping.
+//
+// html/template still owns contextual escaping outside HTML text. In a
+// script/style context it JS/CSS-escapes the value, and in an attribute value
+// it applies its attribute-context escaper, so an unescaped marker cannot
+// inject live markup there. For trusted JSON in a <script> block, keep the
+// value's Go type (template.JS) and use #{} instead: html/template honours
+// template.JS in a JS context, while this helper intentionally collapses the
+// type to template.HTML.
+func SafeHTML(v any) template.HTML {
+	if h, ok := v.(template.HTML); ok {
+		return h
+	}
+	if v == nil {
+		return ""
+	}
+	return template.HTML(fmt.Sprint(v))
+}
+
+// RuntimeFuncMap returns the compiler helpers emitted source relies on:
+//
+//	safeHTML                 trusted output for !{} and != (decision-14)
 //	add, sub, mul, div, mod  arithmetic with Go semantics
 //	neg, pos                 unary minus and unary plus
 //	ternary                  cond ? yes : no
 //
-// Dialect B also emits the html/template built-ins eq, ne, lt, le, gt, ge,
-// and, or, not, index, slice and len, so those need no entry here. Comparisons
-// and boolean logic therefore use Go template semantics (including Go template
+// safeHTML is needed by dialect A templates that use an unescaped form and by
+// dialect B templates in general. The arithmetic helpers are dialect B only:
+// B also emits the html/template built-ins eq, ne, lt, le, gt, ge, and, or,
+// not, index, slice and len, so those need no entry here. Comparisons and
+// boolean logic therefore use Go template semantics (including Go template
 // truthiness and short-circuiting), never JavaScript coercion.
 //
-// Merge this map into the html/template FuncMap before parsing emitted B
-// source:
+// Merge this map into the html/template FuncMap before parsing emitted source:
 //
 //	tmpl := template.New(name).Funcs(jade.RuntimeFuncMap()).Funcs(appFuncs)
 //
@@ -28,14 +58,15 @@ import (
 // float64, and neither does B.
 func RuntimeFuncMap() template.FuncMap {
 	return template.FuncMap{
-		"add":     bAdd,
-		"sub":     bSub,
-		"mul":     bMul,
-		"div":     bDiv,
-		"mod":     bMod,
-		"neg":     bNeg,
-		"pos":     bPos,
-		"ternary": bTernary,
+		"safeHTML": SafeHTML,
+		"add":      bAdd,
+		"sub":      bSub,
+		"mul":      bMul,
+		"div":      bDiv,
+		"mod":      bMod,
+		"neg":      bNeg,
+		"pos":      bPos,
+		"ternary":  bTernary,
 	}
 }
 

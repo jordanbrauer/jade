@@ -13,7 +13,7 @@ var (
 	tag__end     = "</%s>"
 	tag__void    = "<%s%s/>"
 	tag__arg_esc = ` %s="{{ print %s }}"`
-	tag__arg_une = ` %s="{{ print %s }}"`
+	tag__arg_une = ` %s="{{ safeHTML (%s) }}"`
 	tag__arg_str = ` %s="%s"`
 	tag__arg_add = `%s " " %s`
 	tag__arg_bgn = ""
@@ -31,7 +31,7 @@ var (
 
 	code__longcode  = "{{/* %s */}}"
 	code__buffered  = "{{ %s }}"
-	code__unescaped = "{{ %s }}"
+	code__unescaped = "{{ safeHTML (%s) }}"
 	code__else      = "{{ else }}"
 	code__else_if   = "{{ else if %s }}"
 	code__case_when = "{{/* case %s: */}}"

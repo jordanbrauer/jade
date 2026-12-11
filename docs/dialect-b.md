@@ -41,7 +41,7 @@ parsed:
 
 ```go
 tmpl := template.New(name).
-    Funcs(jade.RuntimeFuncMap()). // add, sub, mul, div, mod, neg, pos, ternary
+    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary
     Funcs(appFuncs)               // Upper, button_class, ...
 
 compiled, err := jade.ParseDialect(name, source, jade.DialectB)
@@ -50,9 +50,22 @@ tmpl, err = tmpl.Parse(compiled)
 
 `RuntimeFuncMap()` returns a fresh `template.FuncMap` on every call, so a
 caller can add to or override it without affecting another template set.
-Comparisons and boolean logic use the `html/template` built-ins (`eq`, `ne`,
-`lt`, `le`, `gt`, `ge`, `and`, `or`, `not`), and bracket access uses the
-built-ins `index` and `slice`, so those are not duplicated in the map.
+`safeHTML` is the decision-14 marker shared with dialect A: B emits it for
+`!{}` and `!=`, so the same map merge is required even for A templates that use
+an unescaped form. Comparisons and boolean logic use the `html/template`
+built-ins (`eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`), and bracket
+access uses the built-ins `index` and `slice`, so those are not duplicated in
+the map.
+
+### Unescaped output
+
+B uses the same trusted-output boundary as A (decision-14): `#{...}`/`=` stay
+escaped, while `!{...}`/`!=` emit `{{ safeHTML (...) }}`. The value is rendered
+as HTML text; html/template still JS/CSS-escapes it in a `script`/`style`
+context and still applies its attribute-context escaper to unescaped attribute
+values. In an attribute, `title!=Markup` emits `safeHTML` but cannot inject live
+markup. Interpolation inside a quoted attribute value (`#{...}`/`!{...}`) is
+deferred to m-6 TASK-19 and is a source-located diagnostic.
 
 ## Translation
 

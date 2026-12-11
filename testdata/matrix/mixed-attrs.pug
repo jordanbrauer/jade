@@ -1,0 +1,10 @@
+//- Mixed =/!= attribute regression: the flag of one attribute must never label
+//- its neighbour, in either ordering. Duplicate attributes merge, and the
+//- explicit unescaped marker wins for the merged value.
+div#mixed-a(href=.URL title!=.Markup)
+div#mixed-b(title!=.Markup href=.URL)
+div#mixed-c(title=.Markup href!=.URL)
+div#mixed-d(href!=.URL title=.Markup)
+div#merged-a(a!=.Markup a=.URL)
+div#merged-b(a=.URL a!=.Markup)
+div#merged-class(class!=.Markup class=.URL)

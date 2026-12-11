@@ -1,0 +1,648 @@
+package jade_test
+
+import (
+	"bytes"
+	"errors"
+	"html/template"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/jordanbrauer/jade"
+)
+
+// mixedAttrsFixture is shared by the mixed-attribute regression test and the
+// orphan-fixture check, so the fixture cannot be silently dropped from both.
+const mixedAttrsFixture = "matrix/mixed-attrs.pug"
+
+// Matrix feature names. Each constant is the exact first cell of a row in the
+// PLAN.md §4.4 v1 support matrix. The support matrix is parsed from PLAN.md by
+// TestSupportMatrixCoverage, and every deferred/rejected feature is tied to
+// the m-6 task named in that row's notes.
+const (
+	featureDoctype              = "`doctype html` and XHTML/legacy variants"
+	featureTags                 = "tags, nested indentation"
+	featureVoid                 = "void tags"
+	featureShorthand            = "`.class` / `#id` shorthand"
+	featureLiteralAttrs         = "literal attributes"
+	featureAttrExprs            = "Go template attribute expressions"
+	featureBoolAttrs            = "conditional boolean attributes"
+	featureAttrSpread           = "attribute spread `&attributes(...)`"
+	featureText                 = "plain text and piped text"
+	featureInterpolation        = "interpolation `#{expr}`"
+	featureTagInterpolation     = "tag interpolation `#[tag]`"
+	featureEscapedInterpolation = "escaped interpolation `\\#{expr}`"
+	featureAttrInterpolation    = "attribute-value interpolation"
+	featureUnescapedInterp      = "unescaped interpolation `!{expr}`"
+	featureBuffered             = "buffered code `= expr`"
+	featureUnescapedBuffered    = "unescaped buffered `!= expr`"
+	featureUnbuffered           = "unbuffered code `- ...`"
+	featureIf                   = "`if` / `else if` / `else`"
+	featureUnless               = "`unless`"
+	featureEach                 = "`each val in expr`"
+	featureEachKey              = "`each val, key in expr`"
+	featureEachElse             = "`each ... else`"
+	featureFor                  = "`for val in expr`"
+	featureWhile                = "`while expr`"
+	featureCase                 = "`case expr` / `when` / `default`"
+	featureMixins               = "mixins with args"
+	featureMixinRest            = "rest mixin parameters `...args`"
+	featureMixinBlocks          = "mixin blocks"
+	featureIncludes             = "includes"
+	featureExtends              = "`extends` / `block` / `append` / `prepend`"
+	featureComments             = "comments `//` / `//-`"
+	featureRawHTML              = "raw HTML lines"
+	featureScriptStyle          = "`script.` / `style.` blocks"
+	featureDoctypeXML           = "`doctype xml` / XML output"
+	featureFilters              = "filters (`:markdown`, etc.)"
+	featureGoFilter             = "`:go` filter"
+)
+
+// matrixData is the fixture data for the matrix evidence templates.
+func matrixData() map[string]any {
+	return map[string]any{
+		"Checked":   true,
+		"Unchecked": false,
+		"Value":     "Ada",
+		"Markup":    "<b>hi</b>",
+		"Typed":     template.HTML("<b>typed</b>"),
+		"Items":     []string{"one", "two"},
+		"Empty":     []string{},
+		"Keyed":     []string{"one", "two"},
+		"Count":     3,
+		"Script":    template.JS(`[{"name":"Ada"}]`),
+		"URL":       "/u?a=1&b=2",
+		"Title":     "Prepend",
+	}
+}
+
+// matrixEvidence is one executable proof for a supported or restricted matrix
+// row. want fragments are asserted against the rendered HTML; the emitted
+// checks pin diagnostics/comment handling that html/template removes at
+// execution.
+type matrixEvidence struct {
+	feature     string
+	fixture     string // path relative to testdata/
+	data        any
+	want        []string
+	wantEmitted []string
+	notEmitted  []string
+}
+
+// supportMatrixEvidence covers every yes/restricted row. A fixture appears more
+// than once when one file proves several rows.
+var supportMatrixEvidence = []matrixEvidence{
+	{
+		feature: featureDoctype,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{"<!DOCTYPE html>"},
+	},
+	{
+		feature: featureDoctype,
+		fixture: "matrix/doctype.pug",
+		want:    []string{`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"`},
+	},
+	{
+		feature: featureTags,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<div class="nested"><p>nested</p></div>`},
+	},
+	{
+		feature: featureVoid,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<img src="/pixel.gif" alt=""/>`},
+	},
+	{
+		feature: featureShorthand,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<h1 id="page-title" class="heading" data-kind="matrix">`},
+	},
+	{
+		feature: featureLiteralAttrs,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<html lang="en">`, `data-kind="matrix"`},
+	},
+	{
+		feature: featureAttrExprs,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<input id="value" type="text" value="Ada"/>`},
+	},
+	{
+		feature: featureBoolAttrs,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want: []string{
+			// Literal true/false toggles the attribute's presence.
+			`<input id="literal-on" type="checkbox" checked="checked"/>`,
+			`<input id="literal-off"/>`,
+			// A dynamic expression is a string value, not conditional presence.
+			`<input id="on" type="checkbox" checked="true"/>`,
+		},
+	},
+	{
+		feature: featureText,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{"Plain text with a", "Plain piped text with a leading pipe line."},
+	},
+	{
+		feature: featureInterpolation,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<p id="interpolated">Interpolated: &lt;b&gt;hi&lt;/b&gt;</p>`},
+	},
+	{
+		feature: featureTagInterpolation,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<strong>tag interpolated</strong>`},
+	},
+	{
+		feature: featureBuffered,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<p id="escaped">&lt;b&gt;hi&lt;/b&gt;</p>`},
+	},
+	{
+		feature: featureBuffered,
+		fixture: "matrix/trusted.pug",
+		data:    matrixData(),
+		want:    []string{`Trusted interpolation: <b>hi</b>`, `Typed HTML:<b>typed</b>`},
+	},
+	{
+		feature: featureUnescapedInterp,
+		fixture: "matrix/trusted.pug",
+		data:    matrixData(),
+		want: []string{
+			`Trusted interpolation: <b>hi</b>`,
+			// html/template still JS-escapes the value in a script context, even
+			// though safeHTML marks it as template.HTML.
+			`var trusted = [{"name":"Ada"}];`,
+			`\u003cb\u003ehi\u003c/b\u003e`,
+			// safeHTML collapses template.JS to template.HTML, so the typed
+			// value is a JS string here; typed script data must use #{}.
+			`var typed = "[{\"name\":\"Ada\"}]";`,
+			// CSS context rejects the unsafe value instead of injecting it.
+			`body { color: ZgotmplZ; }`,
+		},
+	},
+	{
+		feature: featureUnescapedBuffered,
+		fixture: "matrix/trusted.pug",
+		data:    matrixData(),
+		want: []string{
+			`Trusted code:<b>hi</b>`,
+			`Typed unescaped:<b>typed</b>`,
+			// Unescaped attribute values stay attribute-context escaped: the
+			// plain value is entity-escaped, the safeHTML value is normalised
+			// (angle brackets are dropped) but never becomes live markup.
+			`title="&lt;b&gt;hi&lt;/b&gt;"`,
+			`data-unescaped="hi"`,
+			// A quoted attribute literal with != is static author text and is
+			// emitted as written.
+			`title="<b>literal</b>"`,
+		},
+	},
+	{
+		feature: featureIf,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<p id="if">if-branch</p>`, `<p id="else-if">else-if-branch</p>`, `<p id="else">else-branch</p>`},
+	},
+	{
+		feature: featureUnless,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<p id="unless">unless-branch</p>`},
+	},
+	{
+		feature: featureEach,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<ul id="each"><li>one</li><li>two</li></ul>`},
+	},
+	{
+		feature: featureEachKey,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<ul id="each-key"><li data-key="0">one</li><li data-key="1">two</li></ul>`},
+	},
+	{
+		feature: featureEachElse,
+		fixture: "matrix/each-empty.pug",
+		data:    matrixData(),
+		want:    []string{`<ul id="empty"><li>none</li></ul>`},
+	},
+	{
+		feature: featureFor,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<ul id="for"><li>one</li><li>two</li></ul>`},
+	},
+	{
+		feature: featureMixins,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<span class="badge-new">new</span>`},
+	},
+	{
+		feature: featureIncludes,
+		fixture: "includes/page.pug",
+		want:    []string{`<p>pug widget</p>`, `<p>jade only</p>`},
+	},
+	{
+		feature: featureIncludes,
+		fixture: "includes/raw/page.pug",
+		want:    []string{`<em>raw template fragment</em>`, "# Notes"},
+	},
+	{
+		feature: featureIncludes,
+		fixture: "v2/includes/index-a.pug",
+		want:    []string{"console.log('You are awesome');", "color: red;"},
+	},
+	{
+		feature: featureExtends,
+		fixture: "compiler/inheritance/page.pug",
+		data:    matrixData(),
+		want:    []string{`<script src="/prepended.js"></script><script src="/default.js"></script>`},
+	},
+	{
+		feature: featureExtends,
+		fixture: "v2/inheritance/page-b.pug",
+		want:    []string{`<script src="/vendor/jquery.js"></script>`, `<script src="/vendor/three.js"></script>`},
+	},
+	{
+		feature: featureExtends,
+		fixture: "v2/inheritance/page-c.pug",
+		want:    []string{`<script src="/vendor/caustic.js"></script>`, `<script src="/game.js"></script>`},
+	},
+	{
+		feature:     featureComments,
+		fixture:     "matrix/supported.pug",
+		data:        matrixData(),
+		want:        []string{`<p id="comments">comments</p>`},
+		wantEmitted: []string{"A buffered comment for HTML readers."},
+		notEmitted:  []string{"An omitted comment for template writers."},
+	},
+	{
+		feature: featureRawHTML,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{`<section data-raw="html">raw HTML line</section>`},
+	},
+	{
+		feature: featureScriptStyle,
+		fixture: "matrix/supported.pug",
+		data:    matrixData(),
+		want:    []string{"var matrix = 1;", ".matrix { color: red }"},
+	},
+}
+
+// TestSupportMatrixExecution executes the fixture evidence for every
+// supported/restricted row and asserts the rendered fragments.
+func TestSupportMatrixExecution(t *testing.T) {
+	fsys := fixtureFS(t)
+	c := jade.New(fsys)
+	for _, tc := range supportMatrixEvidence {
+		tc := tc
+		t.Run(normaliseFeature(tc.feature)+"/"+strings.ReplaceAll(tc.fixture, "/", "_"), func(t *testing.T) {
+			emitted, rendered := compileAndExecute(t, c, fsys, tc.fixture, tc.data)
+			for _, want := range tc.want {
+				if !strings.Contains(rendered, want) {
+					t.Errorf("rendered %s is missing %q\n--- rendered ---\n%s\n--- emitted ---\n%s", tc.fixture, want, rendered, emitted)
+				}
+			}
+			for _, want := range tc.wantEmitted {
+				if !strings.Contains(emitted, want) {
+					t.Errorf("emitted %s is missing %q\n%s", tc.fixture, want, emitted)
+				}
+			}
+			for _, unwanted := range tc.notEmitted {
+				if strings.Contains(emitted, unwanted) {
+					t.Errorf("emitted %s unexpectedly contains %q\n%s", tc.fixture, unwanted, emitted)
+				}
+			}
+		})
+	}
+}
+
+// TestMixedUnescapedAttributeFlags is the regression test for the mixed
+// =/!= attribute flag bug: flushing a pending attribute must use that
+// attribute's own flag, in either ordering. The emitted markers are asserted
+// because html/template's attribute escaper normalises both forms to similar
+// output, so rendered HTML alone would not catch a swapped flag.
+func TestMixedUnescapedAttributeFlags(t *testing.T) {
+	fsys := fixtureFS(t)
+	emitted, rendered := compileAndExecute(t, jade.New(fsys), fsys, mixedAttrsFixture, matrixData())
+
+	wantEmitted := []string{
+		`<div id="mixed-a" href="{{ print .URL }}" title="{{ safeHTML (.Markup) }}"></div>`,
+		`<div id="mixed-b" title="{{ safeHTML (.Markup) }}" href="{{ print .URL }}"></div>`,
+		`<div id="mixed-c" title="{{ print .Markup }}" href="{{ safeHTML (.URL) }}"></div>`,
+		`<div id="mixed-d" href="{{ safeHTML (.URL) }}" title="{{ print .Markup }}"></div>`,
+		// Duplicate attributes merge and the explicit != marker wins; a merged
+		// value is several fragments, so it needs the print built-in.
+		`<div id="merged-a" a="{{ safeHTML (print .Markup " " .URL) }}"></div>`,
+		`<div id="merged-b" a="{{ safeHTML (print .URL " " .Markup) }}"></div>`,
+		`<div id="merged-class" class="{{ safeHTML (print .Markup " " .URL) }}"></div>`,
+	}
+	for _, want := range wantEmitted {
+		if !strings.Contains(emitted, want) {
+			t.Errorf("emitted source is missing %q\n%s", want, emitted)
+		}
+	}
+
+	wantRendered := []string{
+		`<div id="mixed-a" href="/u?a=1&amp;b=2" title="hi"></div>`,
+		`<div id="mixed-b" title="hi" href="/u?a=1&amp;b=2"></div>`,
+		`<div id="mixed-c" title="&lt;b&gt;hi&lt;/b&gt;" href="/u?a=1&amp;b=2"></div>`,
+		`<div id="mixed-d" href="/u?a=1&amp;b=2" title="&lt;b&gt;hi&lt;/b&gt;"></div>`,
+		`<div id="merged-a" a="hi /u?a=1&b=2"></div>`,
+		`<div id="merged-b" a="/u?a=1&b=2 hi"></div>`,
+		`<div id="merged-class" class="hi /u?a=1&b=2"></div>`,
+	}
+	for _, want := range wantRendered {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered HTML is missing %q\n%s", want, rendered)
+		}
+	}
+}
+
+// TestMixinArgumentInterpolationStaysLiteral pins the scope of the TASK-19
+// diagnostic: it covers quoted attribute values, not mixin arguments. A mixin
+// argument keeps its previous literal handling instead of being mislabelled as
+// attribute-value interpolation.
+func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
+	source := "mixin badge(label)\n  span= label\n+badge(\"a #{.X} b\")\n"
+	emitted, err := jade.Parse("views/page.pug", []byte(source))
+	if err != nil {
+		t.Fatalf("mixin argument interpolation must not raise the attribute diagnostic: %v", err)
+	}
+	if want := `{{ $label := "a #{.X} b" }}`; !strings.Contains(emitted, want) {
+		t.Fatalf("emitted source is missing the literal mixin argument %q\n%s", want, emitted)
+	}
+	tpl, err := template.New("page").Funcs(jade.RuntimeFuncMap()).Parse(emitted)
+	if err != nil {
+		t.Fatalf("emitted source is not valid html/template: %v\n%s", err, emitted)
+	}
+	var out bytes.Buffer
+	if err := tpl.Execute(&out, map[string]any{"X": "ignored"}); err != nil {
+		t.Fatalf("execute emitted template: %v\n%s", err, emitted)
+	}
+	if want := "<span>a #{.X} b</span>"; !strings.Contains(out.String(), want) {
+		t.Fatalf("rendered HTML = %q, want it to contain %q", out.String(), want)
+	}
+}
+
+// TestAttributeInterpolationDiagnostic pins the deferred TASK-19 diagnostic for
+// both interpolation sigils inside a quoted attribute value, including its
+// source location.
+func TestAttributeInterpolationDiagnostic(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{{
+		name:   "escaped",
+		source: "a(href=\"#{.URL}\") link\n",
+	}, {
+		name:   "unescaped",
+		source: "a(href!=\"!{.URL}\") link\n",
+	}}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			emitted, err := jade.Parse("views/page.pug", []byte(tc.source))
+			if err == nil {
+				t.Fatalf("expected a diagnostic, got emitted:\n%s", emitted)
+			}
+			var diag *jade.Error
+			if !errors.As(err, &diag) {
+				t.Fatalf("error is not a *jade.Error: %T %v", err, err)
+			}
+			if diag.Name != "views/page.pug" || diag.Line != 1 || diag.Col < 1 {
+				t.Errorf("diagnostic location = %s:%d:%d, want views/page.pug:1:<col>", diag.Name, diag.Line, diag.Col)
+			}
+			if !strings.Contains(diag.Msg, "attribute-value interpolation") || !strings.Contains(diag.Msg, "TASK-19") {
+				t.Errorf("diagnostic message %q does not name the deferred feature and its m-6 task", diag.Msg)
+			}
+		})
+	}
+}
+
+// supportRow is one parsed PLAN.md §4.4 matrix row.
+type supportRow struct {
+	feature string
+	status  string
+	notes   string
+}
+
+// parseSupportMatrix reads the documented v1 support matrix so tests fail when
+// the documentation and the compiler drift apart.
+func parseSupportMatrix(t *testing.T) []supportRow {
+	t.Helper()
+	path := filepath.Join(repoRoot(t), "PLAN.md")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	lines := strings.Split(string(data), "\n")
+	start := -1
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "### 4.4 v1 support matrix" {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("%s has no §4.4 v1 support matrix heading", path)
+	}
+
+	var rows []supportRow
+	for _, line := range lines[start+1:] {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "### ") || strings.HasPrefix(trimmed, "## ") {
+			break
+		}
+		if !strings.HasPrefix(trimmed, "|") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(trimmed, "|"), "|")
+		if len(cells) != 3 {
+			t.Fatalf("support matrix row %q has %d cells, want 3", trimmed, len(cells))
+		}
+		feature := strings.TrimSpace(cells[0])
+		if feature == "Pug feature" || strings.HasPrefix(feature, "---") {
+			continue
+		}
+		rows = append(rows, supportRow{
+			feature: feature,
+			status:  strings.TrimSpace(cells[1]),
+			notes:   strings.TrimSpace(cells[2]),
+		})
+	}
+	if len(rows) == 0 {
+		t.Fatalf("%s §4.4 has no matrix rows", path)
+	}
+	return rows
+}
+
+// taskRef matches the m-6 task link required in a deferred/rejected row.
+var taskRef = regexp.MustCompile(`m-6 (TASK-\d+)`)
+
+// TestSupportMatrixCoverage proves the matrix, the fixtures and the m-6 tasks
+// cannot drift: every supported/restricted row has execution evidence, every
+// deferred/rejected row has a source-located diagnostic fixture linked to an
+// existing m-6 task, and no evidence or diagnostic exists outside the matrix.
+func TestSupportMatrixCoverage(t *testing.T) {
+	rows := parseSupportMatrix(t)
+	byFeature := map[string]supportRow{}
+	statuses := map[string]bool{"yes": true, "restricted": true, "deferred": true, "rejected": true}
+	for _, row := range rows {
+		if !statuses[row.status] {
+			t.Errorf("matrix row %q has unknown status %q (want yes/restricted/deferred/rejected)", row.feature, row.status)
+		}
+		if _, dup := byFeature[row.feature]; dup {
+			t.Errorf("matrix has duplicate row %q", row.feature)
+		}
+		byFeature[row.feature] = row
+	}
+
+	// Supported/restricted rows: each needs at least one execution fixture.
+	executed := map[string]int{}
+	for _, tc := range supportMatrixEvidence {
+		executed[tc.feature]++
+	}
+	for feature := range executed {
+		row, ok := byFeature[feature]
+		if !ok {
+			t.Errorf("execution evidence names feature %q, which is not a matrix row", feature)
+			continue
+		}
+		if row.status != "yes" && row.status != "restricted" {
+			t.Errorf("execution evidence names %q, but its matrix status is %q", feature, row.status)
+		}
+	}
+
+	// Deferred/rejected rows: each needs a diagnostic fixture and an m-6 task.
+	diagnostics := map[string]unsupportedFixture{}
+	for _, fixture := range unsupportedFixtures {
+		if fixture.feature == "" {
+			continue
+		}
+		if _, dup := diagnostics[fixture.feature]; dup {
+			t.Errorf("two diagnostic fixtures claim feature %q", fixture.feature)
+		}
+		diagnostics[fixture.feature] = fixture
+	}
+	for feature := range diagnostics {
+		row, ok := byFeature[feature]
+		if !ok {
+			t.Errorf("diagnostic fixture names feature %q, which is not a matrix row", feature)
+			continue
+		}
+		if row.status != "deferred" && row.status != "rejected" {
+			t.Errorf("diagnostic fixture names %q, but its matrix status is %q", feature, row.status)
+		}
+	}
+
+	// Every matrix fixture must be referenced; an orphaned fixture would let a
+	// row's evidence rot unnoticed.
+	referenced := map[string]bool{mixedAttrsFixture: true}
+	for _, tc := range supportMatrixEvidence {
+		referenced[tc.fixture] = true
+	}
+	paths, err := filepath.Glob(filepath.Join(fixtureRoot(t), "matrix", "*.pug"))
+	if err != nil {
+		t.Fatalf("glob matrix fixtures: %v", err)
+	}
+	for _, p := range paths {
+		rel := "matrix/" + filepath.Base(p)
+		if !referenced[rel] {
+			t.Errorf("matrix fixture %s is not referenced by matrix evidence or the mixed-attribute test", rel)
+		}
+	}
+
+	// Task files must exist and belong to m-6.
+	tasks := backlogTasks(t)
+	for _, row := range rows {
+		switch row.status {
+		case "yes", "restricted":
+			if executed[row.feature] == 0 {
+				t.Errorf("supported/restricted row %q has no execution evidence in supportMatrixEvidence", row.feature)
+			}
+			if task := taskRef.FindStringSubmatch(row.notes); task != nil {
+				t.Errorf("non-deferred row %q links a task: %q", row.feature, row.notes)
+			}
+		case "deferred", "rejected":
+			match := taskRef.FindStringSubmatch(row.notes)
+			if match == nil {
+				t.Errorf("%s row %q does not link its m-6 task in the notes", row.status, row.feature)
+				continue
+			}
+			task := match[1]
+			if !tasks[task] {
+				t.Errorf("row %q links %s, which is not an m-6 task file under backlog/tasks", row.feature, task)
+			}
+			fixture, ok := diagnostics[row.feature]
+			if !ok {
+				t.Errorf("%s row %q has no source-located diagnostic fixture", row.status, row.feature)
+				continue
+			}
+			if fixture.task != task {
+				t.Errorf("row %q links %s but its diagnostic fixture is owned by %q", row.feature, task, fixture.task)
+			}
+		}
+	}
+}
+
+// backlogTasks returns the task IDs that live in backlog/tasks and belong to
+// milestone m-6, so a matrix row cannot link a task that does not exist.
+func backlogTasks(t *testing.T) map[string]bool {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(repoRoot(t), "backlog", "tasks", "task-*.md"))
+	if err != nil {
+		t.Fatalf("glob backlog tasks: %v", err)
+	}
+	idPattern := regexp.MustCompile(`(?i)^task-(\d+)`)
+	tasks := map[string]bool{}
+	for _, p := range paths {
+		match := idPattern.FindStringSubmatch(filepath.Base(p))
+		if match == nil {
+			continue
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if !strings.Contains(string(data), "milestone: m-6") {
+			continue
+		}
+		tasks["TASK-"+match[1]] = true
+	}
+	return tasks
+}
+
+// repoRoot returns the directory holding this test file (the module root).
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("cannot locate the test source file")
+	}
+	return filepath.Dir(file)
+}
+
+// normaliseFeature turns a matrix feature into a stable subtest name.
+func normaliseFeature(feature string) string {
+	replacer := strings.NewReplacer("`", "", "/", "-", " ", "-", "(", "", ")", "", ".", "", ",", "")
+	return replacer.Replace(feature)
+}

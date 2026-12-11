@@ -42,9 +42,14 @@ No fork compiler task is currently gated by a proposed decision.
 
 - **Accepted decisions lacking task coverage:** decision-13's runtime
   generated-template error mapping is not covered by TASK-7's current ACs.
-  Grooming should add an AC/task or scope the decision down.
-- **Deferred Pug gaps:** TASK-4 now owns the v1 matrix and decision-14 coverage;
-  the deliberately deferred constructs are m-6 TASK-11..TASK-20.
+  Grooming should add an AC/task or scope the decision down. decision-14 is
+  covered by TASK-4: `safeHTML` is in `RuntimeFuncMap`, `!{}`/`!=` are tested
+  in text, attribute, and script contexts, and attribute-value interpolation is
+  a TASK-19 diagnostic.
+- **Deferred Pug gaps:** m-6 TASK-11..TASK-20 are the deliberately deferred
+  constructs. TASK-4 owns the v1 matrix and decision-14 coverage; the matrix is
+  machine-checked by `jade_matrix_test.go`, and every deferred/rejected row has
+  a source-located diagnostic fixture tied to its m-6 task.
 - **Canonical extension:** decision-12 makes `.pug` canonical. README, PLAN,
   integration docs and task ACs must use `.pug` first and `.jade` as an alias;
   upstream `.jade` fixtures remain compatibility coverage.

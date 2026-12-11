@@ -2,8 +2,9 @@
 
 **Status:** early fork. Fork hygiene, the scope/binding pass, the executable
 fixture harness, source-located diagnostics, the FS-aware compiler, frontend
-attribute preservation and the optional B dialect are implemented. Not yet
-production-ready and not yet tagged for hex adoption.
+attribute preservation, the optional B dialect, and the decision-14
+trusted-output markers are implemented. Not yet production-ready and not yet
+tagged for hex adoption.
 
 `jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
 that compiles a documented **Pug-shaped** template syntax to Go
@@ -28,6 +29,8 @@ Pug-shaped source  ->  html/template source  ->  HTML
   comparisons, boolean logic, selectors, calls, a simple ternary, and
   index/slice through helpers, with Go semantics.
 - A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
+- An explicit trusted-output escape hatch: `!{}` and `!=` call `safeHTML`
+  (decision-14), while `#{}` and `=` stay contextually escaped.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
   caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
 - A library that hex can consume through a thin adapter.
@@ -123,6 +126,43 @@ Every `.pug`/`.jade` file is an ordinary template: there is no page or include
 marker, so the caller decides which compiled template to render (decision-11).
 The package-level `jade.Preprocess(name, source)` and `jade.Parse` keep working
 without a compiler; relative includes then read through the OS filesystem.
+
+### Trusted output (`!{}` and `!=`)
+
+`html/template` owns escaping. `#{expr}` and `= expr` keep its contextual
+escaping. The unescaped forms are an explicit escape hatch (decision-14):
+
+```pug
+p Escaped: #{.Markup}
+p Escaped code: = .Markup
+p Trusted: !{.Markup}
+p Trusted code: != .Markup
+```
+
+`!{}` and `!=` emit `{{ safeHTML (...) }}`. `jade.SafeHTML` marks the value as
+`template.HTML`, so `jade.RuntimeFuncMap()` must be merged before the emitted
+source is parsed — even for dialect A:
+
+```go
+tmpl := template.New("page").Funcs(jade.RuntimeFuncMap())
+tmpl, err = tmpl.Parse(compiled)
+```
+
+`template.HTML` values remain accepted by `=`/`#{}`, because html/template
+already honours the type. The marker is blunt: a plain string passed to `!{}`
+renders as markup. Treat those forms as trusted app code.
+
+Contexts stay context-escaped. In `script`/`style` html/template JS/CSS-escapes
+the value; for trusted JSON in a script block keep `template.JS` and use `#{}`
+(html/template honours `template.JS` in a JS context, while `safeHTML` is an
+HTML-text marker). In an attribute value html/template still applies its
+attribute-context escaper, so a dynamic unescaped attribute cannot inject live
+markup. A quoted attribute *literal* with `!=` is author-written static text
+and is emitted as written, because there is no dynamic value to mark. Repeated
+attributes merge with a space, and an explicit `!=` fragment marks the merged
+value trusted. Attribute-value interpolation itself (a quoted value containing `#{...}` or
+`!{...}`) is deferred to m-6 TASK-19 and is a source-located diagnostic; a
+backtick value keeps `#{}`/`!{}` literal when those characters are intended.
 
 ### Dialect B (optional Go expressions)
 
@@ -232,12 +272,18 @@ exercised through the include/extends fixture that uses them. Run the suite
 with one command:
 
 ```bash
-go test -run Fixtures ./...
+go test ./...
 ```
 
-`testdata/unsupported` holds constructs outside dialect A; those tests assert a
-real compiler diagnostic instead of allowing silently wrong output. After an
-intentional output change, rewrite the upstream goldens with:
+Use `go test -run Fixtures ./...` for the golden-fixture suite alone; the
+matrix coverage tests run as part of `go test ./...`.
+
+`testdata/unsupported` holds constructs outside the supported matrix; those
+tests assert a real compiler diagnostic instead of allowing silently wrong
+output. `jade_matrix_test.go` parses the `PLAN.md` §4.4 v1 support matrix and
+fails when a supported row has no execution fixture or a deferred/rejected row
+has no source-located diagnostic tied to its m-6 task. After an intentional
+output change, rewrite the upstream goldens with:
 
 ```bash
 go test -run TestUpstreamFixtures -update .

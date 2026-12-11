@@ -160,6 +160,11 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 	var (
 		aname string
 		equal bool
+		// unesc is the unescape flag of the attribute value currently being
+		// collected, not of the whole list. A pending attribute is flushed
+		// with the flag that belonged to its own '=' or '!=' token, so mixing
+		// `=` and `!=` attributes (in either order) cannot mislabel a
+		// neighbouring attribute.
 		unesc bool
 		stack = make([]string, 0, 4)
 	)
@@ -168,21 +173,45 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 		case itemAttrSpace:
 			// skip
 		case itemAttr:
+			// Interpolation inside a quoted attribute value is deferred to
+			// TASK-19. Mixin arguments (qw == "") keep their previous literal
+			// handling; TASK-19 covers attributes, not mixin arguments.
+			if qw != "" && isQuoteQuoted(token.val) {
+				if value, ok := attrLiteral(token.val); ok {
+					if sigil, found := attrInterpolation(value); found {
+						t.errorfAt(token, "attribute-value interpolation (%s{...}) is not supported yet; pass the completed value from the data or use a template expression (deferred to m-6 TASK-19)", sigil)
+					}
+				}
+			}
 			switch {
 			case aname == "":
 				aname = token.val
 			case aname != "" && !equal:
 				tag.attr(aname, qw+aname+qw, unesc)
 				aname = token.val
+				unesc = false
 			case aname != "" && equal:
+				// A complete quoted value ends the attribute, so a following
+				// bare attribute name starts a new one. Without this,
+				// `input(type='checkbox' checked)` merges the boolean
+				// attribute into the value expression and emits invalid
+				// template source. The value must be the whole collected
+				// value so an expression tail such as `Count ? "many" : "few"`
+				// is never split.
+				if len(stack) == 1 && isBareAttrName(token.val) {
+					if _, prevLiteral := attrLiteral(stack[0]); prevLiteral {
+						tag.attr(aname, stack[0], unesc)
+						aname = token.val
+						stack = stack[:0]
+						equal = false
+						unesc = false
+						continue
+					}
+				}
 				stack = append(stack, token.val)
 			}
 		case itemAttrEqual, itemAttrEqualUn:
-			if token.typ == itemAttrEqual {
-				unesc = false
-			} else {
-				unesc = true
-			}
+			newUnesc := token.typ == itemAttrEqualUn
 			equal = true
 			switch len_stack := len(stack); {
 			case len_stack == 0 && aname != "":
@@ -198,6 +227,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			default:
 				t.errorfAt(token, "unexpected '=' in attribute list")
 			}
+			unesc = newUnesc
 		case itemAttrComma:
 			equal = false
 			switch len_stack := len(stack); {
@@ -209,6 +239,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				tag.attr(aname, qw+aname+qw, unesc)
 				aname = ""
 			}
+			unesc = false
 		case itemAttrEnd:
 			switch len_stack := len(stack); {
 			case len_stack > 0 && aname != "":
@@ -227,6 +258,40 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			t.errorfAt(token, "unexpected %q in attribute list", token.val)
 		}
 	}
+}
+
+// attrInterpolation reports whether a quoted attribute or mixin-argument value
+// asks for Pug interpolation. Interpolating inside an attribute value is
+// deferred to m-6 TASK-19; diagnosing it here keeps the deferred construct
+// from being emitted as literal `#{...}` text that silently renders wrong
+// output. Backtick values keep their own A-mode `${...}` handling and are not
+// scanned.
+func attrInterpolation(value string) (string, bool) {
+	for _, sigil := range []string{"#", "!"} {
+		if strings.Contains(value, sigil+"{") {
+			return sigil, true
+		}
+	}
+	return "", false
+}
+
+// isBareAttrName reports whether s can be a new attribute name in a
+// space-separated attribute list. Names include client-side forms such as
+// `:class`, `@click.stop` and `hx-on::after-request`.
+func isBareAttrName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_', c == ':', c == '@', c == '-', c == '.':
+		case i > 0 && c >= '0' && c <= '9':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (t *tree) parseIf(tk item) node {

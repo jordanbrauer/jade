@@ -37,7 +37,7 @@ func compileFromFS(t *testing.T, c *jade.Compiler, fsys fs.FS, name string) (str
 // data. Emitted text is never trusted on its own: it must parse and render.
 func executeTemplate(t *testing.T, name, emitted string, data any) string {
 	t.Helper()
-	tpl, err := template.New(name).Parse(emitted)
+	tpl, err := template.New(name).Funcs(jade.RuntimeFuncMap()).Parse(emitted)
 	if err != nil {
 		t.Fatalf("emitted source for %s is not valid html/template: %v\n%s", name, err, emitted)
 	}

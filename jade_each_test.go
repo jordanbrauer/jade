@@ -75,7 +75,7 @@ func TestEachFixtures(t *testing.T) {
 				t.Fatalf("emitted source still comments out a range declaration:\n%s", emitted)
 			}
 
-			tpl, err := template.New(name).Parse(emitted)
+			tpl, err := template.New(name).Funcs(jade.RuntimeFuncMap()).Parse(emitted)
 			if err != nil {
 				t.Fatalf("emitted source is not valid html/template: %v\n%s", err, emitted)
 			}

@@ -1,0 +1,28 @@
+//- decision-14 trusted-output fixture: escaped forms stay escaped, !{} and !=
+//- route through safeHTML, template.HTML stays accepted, and attribute and
+//- script/style contexts remain context-restricted.
+p#escaped-interp Escaped interpolation: #{.Markup}
+p#escaped-code
+  | Escaped code:
+  = .Markup
+p#trusted-interp Trusted interpolation: !{.Markup}
+p#trusted-code
+  | Trusted code:
+  != .Markup
+p#typed-html
+  | Typed HTML:
+  = .Typed
+p#typed-unescaped
+  | Typed unescaped:
+  != .Typed
+//- A quoted attribute literal is static author text; != emits it as written.
+div#literal-attr(title!="<b>literal</b>")
+div#restricted-attr(title=.Markup data-unescaped!=.Markup)
+script.
+  var trusted = #{.Script};
+script.
+  var unescaped = !{.Markup};
+script.
+  var typed = !{.Script};
+style.
+  body { color: !{.Markup}; }

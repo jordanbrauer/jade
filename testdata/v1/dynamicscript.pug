@@ -1,5 +1,9 @@
 html
   head
     title Dynamic Inline JavaScript
+    //- UsersJSON keeps its template.JS type so html/template injects trusted
+    //- JavaScript in this JS context. #{} is the correct form for typed script
+    //- data; !{} wraps the value in safeHTML and is JS-escaped here
+    //- (decision-14).
     script.
-      var users = !{.UsersJSON}
+      var users = #{.UsersJSON}

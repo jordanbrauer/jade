@@ -46,9 +46,15 @@ func Preprocess(name string, source []byte) (string, error) // equivalent to Par
 // expression dialect. Parse is ParseDialect(name, source, DialectA).
 func ParseDialect(name string, source []byte, dialect Dialect) (string, error)
 
-// RuntimeFuncMap returns the dialect B helpers (add, sub, mul, div, mod,
-// neg, pos, ternary) as a fresh template.FuncMap for hex/view to merge with
-// app funcs before parsing emitted B source.
+// SafeHTML marks a value as trusted HTML for Pug's unescaped output forms
+// (!{expr} and != expr); it returns template.HTML (decision-14).
+func SafeHTML(v any) template.HTML
+
+// RuntimeFuncMap returns the compiler helpers emitted source relies on. It
+// includes safeHTML (needed by A templates that use !{} or !=) and the dialect
+// B helpers (add, sub, mul, div, mod, neg, pos, ternary), as a fresh
+// template.FuncMap for hex/view to merge with app funcs before parsing emitted
+// source.
 func RuntimeFuncMap() template.FuncMap
 ```
 
@@ -106,6 +112,10 @@ Requirements:
   hex/view can merge with app funcs. B also emits the `html/template` built-ins
   `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`, `index`, `slice` and
   `len`, so hex does not register those.
+- `RuntimeFuncMap` also supplies `safeHTML`, the decision-14 marker used by
+  `!{}` and `!=` in both dialects. A-view adapters should merge it
+  unconditionally, because an A template may use an unescaped form even when B
+  is off.
 - B source is a documented Go-expression subset, not JavaScript: bare
   identifiers are data fields, `$name` is a template variable, operators
   translate to helpers, bracket access translates to `index`/`slice`, and
@@ -116,6 +126,33 @@ Requirements:
   `template.New(name).Funcs(jade.RuntimeFuncMap()).Funcs(appFuncs)`. An app func
   may override a helper name deliberately; the compiler does not mutate a
   shared map.
+
+## Trusted output (decision-14)
+
+Escaping stays `html/template`'s job. `#{expr}` and `= expr` keep contextual
+escaping; the unescaped forms are an explicit escape hatch:
+
+- `!{expr}` and `!= expr` compile to `{{ safeHTML (...) }}`; `jade.SafeHTML`
+  marks the value as `template.HTML`, so HTML text is rendered as markup. Plain
+  strings and `template.HTML` values both work.
+- `template.JS` values stay accepted by `#{}`/`=` because html/template honours
+  the type in its context. In a `script`/`style` context `safeHTML` is an
+  HTML-text marker, so html/template JS/CSS-escapes it; for trusted script data
+  keep `template.JS` and use `#{}`.
+- Unescaped attribute values use the same marker but stay restricted:
+  html/template still applies its attribute-context escaper, so a dynamic
+  value cannot inject live markup. A quoted attribute *literal* with `!=` is
+  author-written static text and is emitted as written; there is no dynamic
+  value for `safeHTML` to mark. Repeated attributes merge with a space, and an
+  explicit `!=` fragment marks the merged value trusted. The compiler never
+  evaluates client JavaScript.
+- A quoted attribute value containing `#{...}` or `!{...}` is attribute-value
+  interpolation, which is deferred to m-6 TASK-19 and is a source-located
+  diagnostic. Other quoted values remain opaque client-side text; a backtick
+  value keeps `#{}`/`!{}` literal when those characters are intended.
+- `safeHTML` is part of the documented helper surface hex/view must merge.
+  Hex-side docs should repeat the warning that unescaped output bypasses HTML
+  text escaping by design.
 
 ## Frontend attribute preservation (decision-15)
 
@@ -144,6 +181,10 @@ The compiler passes them through and never evaluates client JavaScript:
   evaluated by the compiler. As everywhere in dialect A, the emitted text is
   template source: a value that literally contains `{{ ... }}` is a template
   action;
+- the Pug interpolation sigils are the one exception: a quoted value that
+  contains `#{...}` or `!{...}` is attribute-value interpolation, which is
+  deferred to m-6 TASK-19 and is a source-located diagnostic rather than
+  opaque text;
 - backtick values keep their previous behaviour (Go template string
   literals); the pass-through rule above covers single- and double-quoted
   values;
@@ -188,7 +229,8 @@ Hex/view and hex/site own:
 - constructing the compiler over an `embed.FS`, `os.DirFS`, or merged theme FS;
 - registering preprocessors for `.pug` (canonical) and `.jade` (alias);
 - template naming, `Render`, `Partial`, and `html/template` execution;
-- `template.FuncMap` registration and `RuntimeFuncMap` merging;
+- `template.FuncMap` registration and `RuntimeFuncMap` merging (including
+  `safeHTML`);
 - Lua/Teal/Fennel data files and Lua capability bridging;
 - caching, reload, and live-reload swaps;
 - the frontend generator option and its HTMX/Alpine/Tailwind fixture;

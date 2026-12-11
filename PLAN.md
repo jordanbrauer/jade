@@ -284,6 +284,19 @@ html(lang="en")
   - added helpers where needed: `add`, `sub`, `mul`, `div`, `mod`, `ternary`,
     `default`, `contains`, `hasPrefix`, `hasSuffix`
 - No JS operators. The parser does not try to interpret JavaScript.
+- Unescaped output is explicit, never a default: `!{expr}` and `!= expr`
+  emit `{{ safeHTML (...) }}`, which marks the value as `template.HTML`.
+  `#{expr}` and `= expr` keep html/template's contextual escaping. The
+  `safeHTML` helper is part of `jade.RuntimeFuncMap()` (decision-14), and the
+  emitted template needs that func map merged before it is parsed. In a
+  script/style context html/template still JS/CSS-escapes the value, and in an
+  attribute value it still applies attribute-context escaping. A quoted
+  attribute literal with `!=` is static author text and is emitted as written;
+  only dynamic attribute expressions are marked.
+- Dialect A does not translate JavaScript expressions: object/array literals,
+  JS operators, closures and statements are emitted as Go template actions and
+  rejected by `html/template` when it parses the result. They are not Pug
+  constructs in the v1 matrix; use Go data/funcs or dialect B.
 
 #### B (optional, implemented in TASK-8): Amber-style Go-expression translator
 
@@ -308,46 +321,64 @@ template funcs, following Amber's pattern:
 - Selection is `jade.ParseDialect(..., jade.DialectB)` or
   `jade.New(fsys, jade.WithDialect(jade.DialectB))`. A is the zero value and
   the default everywhere. The helper surface is `jade.RuntimeFuncMap()`
-  (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), and the full
-  boundary is documented in [`docs/dialect-b.md`](docs/dialect-b.md).
+  (`safeHTML`, `add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), and
+  the full boundary is documented in [`docs/dialect-b.md`](docs/dialect-b.md).
 
 ### 4.4 v1 support matrix
 
+`yes` means the construct compiles and executes. `restricted` means it works
+only in the documented context. `deferred` means v1 rejects it with a
+source-located diagnostic and the row links the m-6 task that will add it.
+`rejected` means it is retired and will not be added.
+
 | Pug feature | v1 | Notes |
 |---|---|---|
-| `doctype` | html | `doctype xml` deferred to m-6 TASK-17 |
+| `doctype html` and XHTML/legacy variants | yes | `doctype xml` is a separate deferred row |
 | tags, nested indentation | yes | |
 | void tags | yes | `img`, `input`, `br`, etc. |
-| `.class` / `#id` shorthand | yes | literal and interpolated forms if practical |
-| literal attributes | yes | quoted strings, booleans, comma/space separated |
+| `.class` / `#id` shorthand | restricted | literal form (`a.btn`, `#main`) only; interpolated shorthand (`a.foo-#{x}`) is not implemented |
+| literal attributes | yes | quoted strings and literal booleans; space separation works when the next token starts a new `name=` attribute, but a bare boolean may follow only a quoted literal value |
 | Go template attribute expressions | yes | `a(href=.URL)`, `input(value=.Name)` |
-| conditional boolean attributes | yes | `input(checked=.Checked)` emits the attribute only when true |
-| attribute spread `&attributes(...)` | deferred | m-6 TASK-15; v1 diagnostic |
+| conditional boolean attributes | restricted | literal `checked` / `checked=false` toggles presence; a dynamic expression renders its string value (`checked="true"`), not a conditional attribute |
+| attribute spread `&attributes(...)` | deferred | m-6 TASK-15; source-located diagnostic |
 | plain text and piped text | yes | |
-| interpolation `#{expr}` | yes | escaped |
-| escaped interpolation `\#{expr}` | deferred | m-6 TASK-18; v1 diagnostic |
-| attribute-value interpolation | deferred | m-6 TASK-19; v1 diagnostic |
-| unescaped interpolation `!{expr}` | yes, explicit danger | `safeHTML` helper (decision-14); text contexts; attributes restricted |
-| buffered code `= expr` | yes | Go template action |
-| unescaped buffered `!= expr` | yes, explicit danger | `safeHTML` helper (decision-14); text contexts; attributes restricted |
-| unbuffered code `- ...` | deferred | m-6 TASK-13; v1 diagnostic |
-| `if` / `unless` / `else if` / `else` | yes | direct mapping |
+| interpolation `#{expr}` | yes | escaped by html/template |
+| tag interpolation `#[tag]` | yes | inline tags inside text blocks |
+| escaped interpolation `\#{expr}` | deferred | m-6 TASK-18; source-located diagnostic |
+| attribute-value interpolation | deferred | m-6 TASK-19; source-located diagnostic |
+| unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`, attribute-value interpolation deferred |
+| buffered code `= expr` | yes | Go template action; escaped |
+| unescaped buffered `!= expr` | restricted | `safeHTML` (decision-14); raw in text, attribute context still escaped |
+| unbuffered code `- ...` | deferred | m-6 TASK-13; source-located diagnostic |
+| `if` / `else if` / `else` | yes | direct mapping |
+| `unless` | yes | `if not` |
 | `each val in expr` | yes | `{{ range $val := expr }}` |
 | `each val, key in expr` | yes | `{{ range $key, $val := expr }}`, with scope rewriting |
 | `each ... else` | yes | Go `range`/`else` |
+| `for val in expr` | yes | Pug synonym for `each` |
 | `while expr` | deferred | m-6 TASK-20 evaluation; no Go template equivalent |
-| `case expr` / `when` / `default` | deferred | m-6 TASK-11; v1 diagnostic |
-| mixins with args | yes | inline expansion with scoped `$param := arg`; rest args deferred (m-6 TASK-14) |
-| mixin blocks | deferred | m-6 TASK-12; v1 diagnostic |
+| `case expr` / `when` / `default` | deferred | m-6 TASK-11; source-located diagnostic |
+| mixins with args | yes | inline expansion with scoped `$param := arg` |
+| rest mixin parameters `...args` | deferred | m-6 TASK-14; source-located diagnostic |
+| mixin blocks | deferred | m-6 TASK-12; source-located diagnostic |
 | includes | yes | compile-time inlining; `.pug`/`.jade` parsed; `.js`, `.css`, `.tpl`, `.md` copied verbatim |
 | `extends` / `block` / `append` / `prepend` | yes | compile-time block composition |
 | comments `//` / `//-` | yes | buffered vs omitted |
 | raw HTML lines | yes | pass-through |
-| `script.` / `style.` blocks | yes | raw client JS/CSS; interpolation uses the html/template context |
-| filters (`:markdown`, etc.) | deferred | m-6 TASK-16; v1 diagnostic; `:go` retired with codegen |
-| JS object/array literals in expressions | no | pass Go data or use funcs |
-| JS `+ - * / %`, `!`, `?:` | no | use Go template funcs or precompute |
-| `for`, closures, JS statements | no | not Pug 3 / out of scope for A |
+| `script.` / `style.` blocks | yes | raw client JS/CSS; `#{}`/`=` use the html/template context |
+| `doctype xml` / XML output | deferred | m-6 TASK-17; source-located diagnostic |
+| filters (`:markdown`, etc.) | deferred | m-6 TASK-16; source-located diagnostic |
+| `:go` filter | rejected | retired with codegen (decision-7); m-6 TASK-16 keeps it retired; source-located diagnostic |
+
+Every row is enforced by `jade_matrix_test.go`: it parses this table, then
+executes a fixture for every `yes`/`restricted` row and asserts file, line and
+message for a fixture of every `deferred`/`rejected` row, including the linked
+m-6 task ID. Adding, removing or reclassifying a row without that evidence
+fails the test.
+
+JavaScript expression syntax (object/array literals, `+`/`-`/`!`/`?:`,
+closures, statements) is not a Pug construct in this matrix and is not
+translated by A; see §4.3 for the boundary.
 
 This matrix describes **A**. B relaxes the expression rows: arithmetic,
 comparisons, boolean operators, a simple ternary, and bracket access via
@@ -356,8 +387,11 @@ comparisons, boolean operators, a simple ternary, and bracket access via
 
 ### 4.5 Semantics that need explicit documentation
 
-- **Escaping:** `html/template` owns it. `=`/`#{}` are escaped; `!=`/`!{}` are
-  only safe when the value is explicitly trusted.
+- **Escaping:** `html/template` owns it. `=`/`#{}` keep contextual escaping;
+  `!=`/`!{}` call the documented `safeHTML` helper, so the author explicitly
+  marks the value trusted (decision-14). In `script`/`style` and attribute
+  contexts html/template still applies its JS/CSS/attribute escaping. Keep
+  `template.JS` values and use `#{}` for trusted JSON in a script block.
 - **Truthiness:** Go template truthiness, not JavaScript truthiness.
 - **Iteration order:** Go map iteration is randomised; templates that need
   deterministic output must range over slices or sorted keys.
@@ -904,6 +938,10 @@ is limited to decisions that still affect the supported v1 compiler.
 
 - **Escaping:** A inherits `html/template`'s safety. L3 does not; its Go
   writer is security-critical and needs an XSS corpus.
+- **Trusted output:** `!{}` and `!=` call `safeHTML` and bypass HTML text
+  escaping by design (decision-14). Reviewers must treat those forms as
+  trusted app code; attribute and script/style contexts remain
+  context-escaped, but the text-context marker is deliberate.
 - **Scope rewriting:** nested loops, mixins, and raw Go template actions are
   where subtle bugs live. Execution tests are mandatory.
 - **Filesystem resolution:** includes/extends across `embed.FS` and theme

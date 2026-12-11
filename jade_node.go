@@ -45,6 +45,9 @@ func (l *tagNode) attr(a, b string, c bool) {
 		if v == a {
 			l.AttrCode[k] = fmt.Sprintf(tag__arg_add, l.AttrCode[k], b)
 			l.AttrFrags[k] = append(l.AttrFrags[k], b)
+			// Explicit trust wins when duplicate attributes merge: a single
+			// `!=` fragment must not be lost behind a later `=` fragment.
+			l.AttrUesc[k] = l.AttrUesc[k] || c
 			return
 		}
 	}
@@ -300,19 +303,30 @@ func (l *tagNode) WriteIn(b io.Writer) {
 			// run through filterString: its Go string/number literals and
 			// function calls are not JavaScript concatenation or interpolation.
 			if l.tr.dialect == DialectB {
-				fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
+				if l.AttrUesc[k] {
+					fmt.Fprintf(attr, tag__arg_une, name, attrStr)
+				} else {
+					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
+				}
 				continue
 			}
 
 			if !golang_mode {
-				fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
+				// In the legacy GolangMode path a merged value is not a single
+				// Go expression, so it is reported at the attribute position
+				// below instead of being guessed at.
+				if l.AttrUesc[k] {
+					fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, attrStr))
+				} else {
+					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
+				}
 				continue
 			}
 			if _, err := parser.ParseExpr(attrStr); err == nil {
 				if l.AttrUesc[k] {
-					fmt.Fprintf(attr, tag__arg_une, name, l.pos, attrStr)
+					fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, attrStr))
 				} else {
-					fmt.Fprintf(attr, tag__arg_esc, name, l.pos, attrStr)
+					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
 				}
 				continue
 			}
@@ -321,9 +335,9 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				l.tr.fail(l.pos, "attribute %q: cannot emit expression %q", name, attrStr)
 			}
 			if l.AttrUesc[k] {
-				fmt.Fprintf(attr, tag__arg_une, name, l.pos, arg)
+				fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, arg))
 			} else {
-				fmt.Fprintf(attr, tag__arg_esc, name, l.pos, arg)
+				fmt.Fprintf(attr, tag__arg_esc, name, arg)
 			}
 		}
 		fmt.Fprint(attr, tag__arg_end)
@@ -340,6 +354,18 @@ func (l *tagNode) WriteIn(b io.Writer) {
 		}
 		fmt.Fprintf(b, tag__end, l.TagName)
 	}
+}
+
+// unescapedAttrExpr prepares a dynamic unescaped attribute value for the
+// `safeHTML (...)` wrapper. A merged attribute (class shorthand or duplicate
+// attributes) is several space-separated fragments, not one command, so it
+// needs the template print built-in; dialect B has already produced a
+// translated, parenthesised expression.
+func (l *tagNode) unescapedAttrExpr(k int, attrStr string) string {
+	if l.tr.dialect != DialectB && len(l.AttrFrags[k]) > 1 {
+		return "print " + attrStr
+	}
+	return attrStr
 }
 
 func (l *tagNode) CopyTag() *tagNode {
@@ -507,9 +533,9 @@ func (t *codeNode) WriteIn(b io.Writer) {
 			return
 		}
 		if code, ok := ifAttrArgString(string(t.Code), false); ok {
-			fmt.Fprintf(b, code__buffered, t.pos, `"`+code+`"`)
+			fmt.Fprintf(b, code__buffered, `"`+code+`"`)
 		} else {
-			fmt.Fprintf(b, code__buffered, t.pos, filterString(string(t.Code)))
+			fmt.Fprintf(b, code__buffered, filterString(string(t.Code)))
 		}
 	case itemCodeUnescaped:
 		if t.tr.dialect == DialectB {
@@ -520,7 +546,7 @@ func (t *codeNode) WriteIn(b io.Writer) {
 			fmt.Fprintf(b, code__unescaped, filterString(string(t.Code)))
 			return
 		}
-		fmt.Fprintf(b, code__unescaped, t.pos, filterString(string(t.Code)))
+		fmt.Fprintf(b, code__unescaped, filterString(string(t.Code)))
 	case itemCode:
 		fmt.Fprintf(b, code__longcode, filterString(string(t.Code)))
 	case itemElse:

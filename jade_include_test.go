@@ -24,7 +24,7 @@ func TestIncludeExtensionPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("jade.ParseFile(%s): %v", entry, err)
 	}
-	tpl, err := template.New("page").Parse(emitted)
+	tpl, err := template.New("page").Funcs(jade.RuntimeFuncMap()).Parse(emitted)
 	if err != nil {
 		t.Fatalf("emitted source is not valid html/template: %v\n%s", err, emitted)
 	}

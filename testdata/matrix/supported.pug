@@ -1,0 +1,63 @@
+//- One executable fixture for every supported/restricted row of the PLAN.md
+//- §4.4 v1 support matrix that does not need a second file. jade_matrix_test.go
+//- maps each matrix row to a fragment of this fixture's rendered output and
+//- fails if the matrix gains or loses a row.
+mixin badge(label, kind)
+  span(class=kind)= label
+
+doctype html
+html(lang='en')
+  head
+    title Support matrix
+  body
+    h1#page-title.heading(data-kind='matrix') Supported rows
+    div.nested
+      p nested
+    img(src='/pixel.gif' alt='')
+    input#literal-on(type='checkbox' checked)
+    input#literal-off(checked=false)
+    input#on(type='checkbox' checked=.Checked)
+    input#value(type='text' value=.Value)
+    p#plain Plain text with a #[strong tag interpolated] tag.
+    p#piped
+      | Plain piped text
+      |  with a leading pipe line.
+    // A buffered comment for HTML readers.
+    //- An omitted comment for template writers.
+    <section data-raw="html">raw HTML line</section>
+    p#interpolated Interpolated: #{.Markup}
+    p#escaped= .Markup
+    if .Checked
+      p#if if-branch
+    else if .Value
+      p never-if
+    else
+      p never-else
+    if .Unchecked
+      p never-if-2
+    else if .Value
+      p#else-if else-if-branch
+    else
+      p never-else-2
+    if .Unchecked
+      p never-if-3
+    else
+      p#else else-branch
+    unless .Unchecked
+      p#unless unless-branch
+    ul#each
+      each item in .Items
+        li= item
+    ul#each-key
+      each item, key in .Keyed
+        li(data-key=key)= item
+    ul#for
+      for item in .Items
+        li= item
+    #badge
+      +badge('new', 'badge-new')
+    script.
+      var matrix = 1;
+    style.
+      .matrix { color: red }
+    p#comments comments

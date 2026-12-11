@@ -173,6 +173,43 @@ func TestDialectBFixtures(t *testing.T) {
 	}
 }
 
+// TestDialectBUnescapedOutput proves dialect B uses the same decision-14
+// marker as A: = stays escaped, != emits safeHTML in text, and unescaped
+// attribute values remain attribute-context escaped.
+func TestDialectBUnescapedOutput(t *testing.T) {
+	fsys := fixtureFS(t)
+	c := jade.New(fsys, jade.WithDialect(jade.DialectB))
+	data := map[string]any{"Markup": "<b>hi</b>", "Greeting": "Hello"}
+
+	emitted, rendered := compileAndExecuteB(t, fsys, c, "b/trusted.pug", data)
+	wantEmitted := []string{
+		`<p id="escaped">{{ .Markup }}</p>`,
+		`<p id="unescaped">{{ safeHTML (.Markup) }}</p>`,
+		`title="{{ print .Markup }}"`,
+		`data-unescaped="{{ safeHTML (.Markup) }}"`,
+		// A merged duplicate attribute is one translated print expression; the
+		// explicit != fragment marks the whole merged value trusted.
+		`a="{{ safeHTML ((print .Markup " " .Greeting)) }}"`,
+	}
+	for _, want := range wantEmitted {
+		if !strings.Contains(emitted, want) {
+			t.Errorf("emitted B source is missing %q\n%s", want, emitted)
+		}
+	}
+	wantRendered := []string{
+		`<p id="escaped">&lt;b&gt;hi&lt;/b&gt;</p>`,
+		`<p id="unescaped"><b>hi</b></p>`,
+		`title="&lt;b&gt;hi&lt;/b&gt;"`,
+		`data-unescaped="hi"`,
+		`a="hi Hello"`,
+	}
+	for _, want := range wantRendered {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered B HTML is missing %q\n%s", want, rendered)
+		}
+	}
+}
+
 // TestDialectADefaultUnchanged proves selection is explicit and A output is
 // byte-identical to the pre-B compiler path: Parse, ParseDialect(A) and a
 // compiler with no dialect option all emit the A form, while the same source
@@ -352,6 +389,11 @@ func TestRuntimeFuncMapExecution(t *testing.T) {
 		{name: "ternary true", source: `{{ ternary true "a" "b" }}`, want: "a"},
 		{name: "ternary false", source: `{{ ternary false "a" "b" }}`, want: "b"},
 		{name: "ternary needs bool", source: `{{ ternary 1 "a" "b" }}`, wantErr: "expected bool"},
+		// safeHTML is shared by A and B; it marks any value trusted for HTML
+		// text, including template.HTML and nil.
+		{name: "safeHTML string", source: `{{ safeHTML .Markup }}`, data: map[string]any{"Markup": "<b>hi</b>"}, want: "<b>hi</b>"},
+		{name: "safeHTML html", source: `{{ safeHTML .Typed }}`, data: map[string]any{"Typed": template.HTML("<b>typed</b>")}, want: "<b>typed</b>"},
+		{name: "safeHTML nil", source: `{{ safeHTML .Missing }}`, data: map[string]any{}, want: ""},
 	}
 
 	for _, tc := range cases {
@@ -389,8 +431,13 @@ func TestRuntimeFuncMapIsFresh(t *testing.T) {
 	if first["add"] == nil {
 		t.Fatal("RuntimeFuncMap is missing add")
 	}
+	if first["safeHTML"] == nil {
+		t.Fatal("RuntimeFuncMap is missing safeHTML")
+	}
 	delete(first, "add")
-	if jade.RuntimeFuncMap()["add"] == nil {
+	delete(first, "safeHTML")
+	fresh := jade.RuntimeFuncMap()
+	if fresh["add"] == nil || fresh["safeHTML"] == nil {
 		t.Fatal("RuntimeFuncMap returns shared mutable state")
 	}
 }

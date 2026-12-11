@@ -331,28 +331,38 @@ var upstreamFixtures = []upstreamFixture{
 	},
 }
 
-// unsupportedFixtures are constructs outside dialect A or malformed input.
-// Compilation must fail with a real, source-located diagnostic instead of
-// emitting a template that renders the wrong HTML. TestUnsupportedFixtures
+// unsupportedFixture is a construct outside the supported matrix, or malformed
+// input. Compilation must fail with a real, source-located diagnostic instead
+// of emitting a template that renders the wrong HTML. TestUnsupportedFixtures
 // asserts the Pug file, line, column and message of the *jade.Error.
 // wantFile defaults to path; set it when the diagnostic is raised in an
 // included or extended file rather than in the entry template.
-var unsupportedFixtures = []struct {
+//
+// feature names the exact PLAN.md §4.4 matrix row for a deferred/rejected
+// construct and task names the m-6 task that row links. Malformed input and
+// include resolution failures leave both empty; TestSupportMatrixCoverage
+// keeps the deferred/rejected pairs complete and honest.
+type unsupportedFixture struct {
 	path     string
 	wantFile string
 	wantErr  string
 	wantLine int
-}{
-	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2},
-	{path: "unsupported/case.pug", wantErr: "case is not supported", wantLine: 1},
-	{path: "unsupported/mixin-block.pug", wantErr: "mixin blocks are not supported", wantLine: 3},
-	{path: "unsupported/attr-spread.pug", wantErr: "&attributes is not supported", wantLine: 1},
-	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1},
-	{path: "unsupported/filter-markdown.pug", wantErr: "filter :markdown is not supported", wantLine: 1},
-	{path: "unsupported/unbuffered-code.pug", wantErr: "unbuffered code is not supported", wantLine: 1},
-	{path: "unsupported/mixin-rest.pug", wantErr: "rest mixin parameters are not supported", wantLine: 1},
-	{path: "unsupported/doctype-xml.pug", wantErr: "doctype xml is not supported", wantLine: 1},
-	{path: "unsupported/interpolation-escape.pug", wantErr: "escaped interpolation", wantLine: 1},
+	feature  string
+	task     string
+}
+
+var unsupportedFixtures = []unsupportedFixture{
+	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2, feature: featureWhile, task: "TASK-20"},
+	{path: "unsupported/case.pug", wantErr: "case is not supported", wantLine: 1, feature: featureCase, task: "TASK-11"},
+	{path: "unsupported/mixin-block.pug", wantErr: "mixin blocks are not supported", wantLine: 3, feature: featureMixinBlocks, task: "TASK-12"},
+	{path: "unsupported/attr-spread.pug", wantErr: "&attributes is not supported", wantLine: 1, feature: featureAttrSpread, task: "TASK-15"},
+	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},
+	{path: "unsupported/filter-markdown.pug", wantErr: "filter :markdown is not supported", wantLine: 1, feature: featureFilters, task: "TASK-16"},
+	{path: "unsupported/unbuffered-code.pug", wantErr: "unbuffered code is not supported", wantLine: 1, feature: featureUnbuffered, task: "TASK-13"},
+	{path: "unsupported/mixin-rest.pug", wantErr: "rest mixin parameters are not supported", wantLine: 1, feature: featureMixinRest, task: "TASK-14"},
+	{path: "unsupported/doctype-xml.pug", wantErr: "doctype xml is not supported", wantLine: 1, feature: featureDoctypeXML, task: "TASK-17"},
+	{path: "unsupported/interpolation-escape.pug", wantErr: "escaped interpolation", wantLine: 1, feature: featureEscapedInterpolation, task: "TASK-18"},
+	{path: "unsupported/attr-interpolation.pug", wantErr: "attribute-value interpolation", wantLine: 1, feature: featureAttrInterpolation, task: "TASK-19"},
 	{path: "unsupported/mixin-undeclared.pug", wantErr: `mixin "not-declared" must be declared before use`, wantLine: 1},
 	{path: "unsupported/missing-include.pug", wantErr: `include "missing-include-target": no`, wantLine: 2},
 	{path: "unsupported/include-extension.pug", wantErr: `file extension ".json" is not supported`, wantLine: 2},
@@ -420,7 +430,7 @@ func runPartialFixture(t *testing.T, root string, tc upstreamFixture) {
 	if err != nil {
 		t.Fatalf("jade.Parse partial wrapper for %s: %v", tc.path, err)
 	}
-	tpl, err := template.New(tc.path).Parse(emitted)
+	tpl, err := template.New(tc.path).Funcs(jade.RuntimeFuncMap()).Parse(emitted)
 	if err != nil {
 		t.Fatalf("emitted partial source is not valid html/template: %v\n%s", err, emitted)
 	}
@@ -462,7 +472,7 @@ func runExecutableFixture(t *testing.T, root string, tc upstreamFixture, suffix 
 		}
 	}
 
-	tpl, err := template.New(tc.path).Parse(emitted)
+	tpl, err := template.New(tc.path).Funcs(jade.RuntimeFuncMap()).Parse(emitted)
 	if err != nil {
 		t.Fatalf("emitted source is not valid html/template: %v\n%s", err, emitted)
 	}
