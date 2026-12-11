@@ -3,7 +3,7 @@ id: doc-1
 title: Backlog grooming 2026-12-11
 type: other
 created_date: '2026-12-11T20:15:00Z'
-updated_date: '2026-12-11T20:16:00Z'
+updated_date: '2026-12-11T23:36:00Z'
 ---
 # Backlog grooming 2026-12-11
 
@@ -65,3 +65,20 @@ Backlog 1.55.3 exposes decision status edits through the CLI but not decision
 body edits. Status/frontmatter was changed with `backlog decision edit`; the
 Context/Decision/Consequences bodies were updated in the decision files so the
 accepted records match the settled policy.
+
+## Deferred Pug gaps (second pass)
+
+**Scope:** owner approved the recommended TASK-4 split after decisions 15-17.
+
+- **Deferred, not implemented in v1:** case/when/default, mixin blocks, unbuffered Go-template code, rest mixin parameters, attribute spread, filters, XML doctype/output, escaped interpolation, attribute-value interpolation, and while-loop evaluation.
+- **New milestone:** m-6 Pug 3 deferred gaps.
+- **New tasks:** TASK-11 through TASK-20, one per deferred construct, all assigned to m-6.
+- **TASK-4 rescoped:** now owns the v1 support matrix, decision-14 safeHTML/unescaped-output coverage, the mixed =/!= attribute-flag bug, and links to the m-6 tasks. It no longer tries to implement the deferred gaps.
+- **decision-14 clarified:** #{} and = stay escaped; !{} and != use the documented safeHTML helper; text is the primary path, attributes remain context-escaped; unbuffered - code is deferred to TASK-13.
+- **PLAN support matrix:** deferred constructs now say deferred with their m-6 task IDs; supported rows remain supported.
+- **Decision map:** decision-14 no longer marked as a coverage gap; decision-13 runtime mapping remains the only accepted-decision coverage gap.
+
+### Needs your call
+
+1. decision-13 generated html/template runtime-error mapping is still not covered by TASK-7 ACs.
+2. TASK-4's implementation of safeHTML/attribute restrictions and the mixed =/!= bug is the last m-3 work.

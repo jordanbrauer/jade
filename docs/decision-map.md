@@ -23,7 +23,7 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | decision-11 | Views are untyped; no page/include marker | accepted | §5.4 (new) | TASK-5, TASK-9 |
 | decision-12 | `.pug` canonical; `.jade` compatibility alias | accepted | §1 (new) | TASK-2, TASK-5, docs |
 | decision-13 | Source diagnostics; map template errors back to Pug | accepted | D6/§5.5 (new) | TASK-7 (coverage gap) |
-| decision-14 | Explicit unescaped-output escape hatch | accepted | D3/§4.3 (new) | TASK-4 (coverage gap) |
+| decision-14 | Explicit unescaped-output escape hatch | accepted | D3/§4.3 | TASK-4 |
 | decision-15 | Preserve HTMX/Alpine/Tailwind attributes verbatim | accepted | D15 | TASK-6, TASK-9 |
 | decision-16 | B is explicit Go-expression subset; A default | accepted | D2/D13 | TASK-8 |
 | decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5 |
@@ -41,9 +41,10 @@ No fork compiler task is currently gated by a proposed decision.
 ## Known reconciliation items
 
 - **Accepted decisions lacking task coverage:** decision-13's runtime
-  generated-template error mapping is not covered by TASK-7's current ACs;
-  decision-14's unescaped-output/trusted-value path is not explicit in TASK-4.
-  Grooming should add ACs/tasks or scope the decisions down.
+  generated-template error mapping is not covered by TASK-7's current ACs.
+  Grooming should add an AC/task or scope the decision down.
+- **Deferred Pug gaps:** TASK-4 now owns the v1 matrix and decision-14 coverage;
+  the deliberately deferred constructs are m-6 TASK-11..TASK-20.
 - **Canonical extension:** decision-12 makes `.pug` canonical. README, PLAN,
   integration docs and task ACs must use `.pug` first and `.jade` as an alias;
   upstream `.jade` fixtures remain compatibility coverage.
@@ -53,7 +54,8 @@ No fork compiler task is currently gated by a proposed decision.
   proposed records explicitly list open questions, not settled choices.
 - **Task gating:** no fork task references a proposed decision after the
   2026-12-11 grooming. decision-8/9/10 remain proposed but have no task
-  dependency. TASK-4's decision-14 AC coverage gap remains a grooming item.
+  dependency. TASK-4 now covers decision-14; only decision-13's runtime
+  mapping gap remains.
 - **Reference alignment:** TASK-2 references decision-12; TASK-5 references
   decisions 3, 11, 12 and 17; TASK-9 references decisions 3, 11, 13 and 15.
   Keep task refs as the gating source of truth and update this map from them.

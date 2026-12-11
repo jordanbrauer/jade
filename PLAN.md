@@ -315,37 +315,39 @@ template funcs, following Amber's pattern:
 
 | Pug feature | v1 | Notes |
 |---|---|---|
-| `doctype` | yes | html/xml variants |
+| `doctype` | html | `doctype xml` deferred to m-6 TASK-17 |
 | tags, nested indentation | yes | |
 | void tags | yes | `img`, `input`, `br`, etc. |
 | `.class` / `#id` shorthand | yes | literal and interpolated forms if practical |
 | literal attributes | yes | quoted strings, booleans, comma/space separated |
 | Go template attribute expressions | yes | `a(href=.URL)`, `input(value=.Name)` |
 | conditional boolean attributes | yes | `input(checked=.Checked)` emits the attribute only when true |
-| attribute spread `&attributes(...)` | no | diagnostic |
+| attribute spread `&attributes(...)` | deferred | m-6 TASK-15; v1 diagnostic |
 | plain text and piped text | yes | |
 | interpolation `#{expr}` | yes | escaped |
-| unescaped interpolation `!{expr}` | restricted | requires a `template.HTML` value or a `safeHTML`-style func |
+| escaped interpolation `\#{expr}` | deferred | m-6 TASK-18; v1 diagnostic |
+| attribute-value interpolation | deferred | m-6 TASK-19; v1 diagnostic |
+| unescaped interpolation `!{expr}` | yes, explicit danger | `safeHTML` helper (decision-14); text contexts; attributes restricted |
 | buffered code `= expr` | yes | Go template action |
-| unescaped buffered `!= expr` | restricted | same trust caveat as `!{}` |
-| unbuffered code `- ...` | escape hatch only | one-line raw Go template action, e.g. `- $x := .User`; arbitrary JS rejected |
+| unescaped buffered `!= expr` | yes, explicit danger | `safeHTML` helper (decision-14); text contexts; attributes restricted |
+| unbuffered code `- ...` | deferred | m-6 TASK-13; v1 diagnostic |
 | `if` / `unless` / `else if` / `else` | yes | direct mapping |
 | `each val in expr` | yes | `{{ range $val := expr }}` |
 | `each val, key in expr` | yes | `{{ range $key, $val := expr }}`, with scope rewriting |
 | `each ... else` | yes | Go `range`/`else` |
-| `while expr` | no | no Go template equivalent; revisit for Lua backend |
-| `case expr` / `when` / `default` | yes for equality | compiled to an `if`/`else if` chain; no fallthrough |
-| mixins with args | yes | inline expansion with scoped `$param := arg` |
-| mixin blocks | yes, non-recursive | inline expansion; recursion needs a later design |
+| `while expr` | deferred | m-6 TASK-20 evaluation; no Go template equivalent |
+| `case expr` / `when` / `default` | deferred | m-6 TASK-11; v1 diagnostic |
+| mixins with args | yes | inline expansion with scoped `$param := arg`; rest args deferred (m-6 TASK-14) |
+| mixin blocks | deferred | m-6 TASK-12; v1 diagnostic |
 | includes | yes | compile-time inlining; `.pug`/`.jade` parsed; `.js`, `.css`, `.tpl`, `.md` copied verbatim |
 | `extends` / `block` / `append` / `prepend` | yes | compile-time block composition |
 | comments `//` / `//-` | yes | buffered vs omitted |
 | raw HTML lines | yes | pass-through |
 | `script.` / `style.` blocks | yes | raw client JS/CSS; interpolation uses the html/template context |
-| filters (`:markdown`, etc.) | no | no filters in v1; `:go` retired with codegen, other filters diagnosed; `:markdown` deferred |
+| filters (`:markdown`, etc.) | deferred | m-6 TASK-16; v1 diagnostic; `:go` retired with codegen |
 | JS object/array literals in expressions | no | pass Go data or use funcs |
 | JS `+ - * / %`, `!`, `?:` | no | use Go template funcs or precompute |
-| `while`, `for`, closures, assignments in `-` blocks | no | out of scope for A |
+| `for`, closures, JS statements | no | not Pug 3 / out of scope for A |
 
 This matrix describes **A**. B relaxes the expression rows: arithmetic,
 comparisons, boolean operators, a simple ternary, and bracket access via
@@ -870,38 +872,31 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 ## 10. Open questions
 
-1. **Trusted-value helper:** what is the exact API for `!{}`/`!=` — a
-   `template.HTML` value, a documented `safeHTML` helper, or both?
-2. **`-` escape hatch:** is a single-line raw Go template action
-   (`- $x := .User`) acceptable, or should all `-` code be rejected?
-3. **Mixins:** inline expansion only, or `define`/`template` with a `dict`
-   helper for recursive mixins and blocks?
-4. **`case`:** equality-only compilation, or a `switch` helper with typed
-   comparison?
-5. **FS API:** keep `Preprocess(name, source)` as the only hex seam, or add an
-   FS-aware constructor/`Loader` option to `hex/view`?
-6. **Theme overlays:** how do includes across overlaid theme layers resolve,
+Deferred Pug feature questions are tracked in m-6 TASK-11..TASK-20; this list
+is limited to decisions that still affect the supported v1 compiler.
+
+1. **Theme overlays:** how do includes across overlaid theme layers resolve,
    and what is the documented precedence when a base and brand layer both
    provide a file?
-7. **Upstream:** do we accept best-effort cherry-picks, or freeze at
+2. **Upstream:** do we accept best-effort cherry-picks, or freeze at
    `2a11849` and track everything ourselves?
-8. **Default theme:** does TASK-61 convert docs/wiki, examples/wiki, or both,
+3. **Default theme:** does TASK-61 convert docs/wiki, examples/wiki, or both,
    and does decision-9's “default stays html/template” clause get superseded
    or merely amended?
-9. **Lua dialect (L2/L3):** property access, truthiness, table/array mapping,
+4. **Lua dialect (L2/L3):** property access, truthiness, table/array mapping,
    error locations, and whether authors write Lua or a Pug-like Lua subset.
-10. **Third-party themes:** if templates become Lua programs, are external
-    themes in scope? If so, sandboxing (decision-6/TASK-86) becomes a
-    prerequisite.
-11. **Frontend edge cases:** which real HTMX/Alpine/Tailwind attribute/value
-    forms must the lexer accept before hex adoption is allowed? The fixture
-    in §4.6 is the minimum.
-12. **Data-file lookup:** how sibling, parent, and root data files combine,
-    and how theme overlays merge their globals.
-13. **Data vs handler data:** how data-file variables merge with the view
-    model supplied by the handler, and which side wins on collision.
-14. **Teal/Fennel selection:** one data file per directory, or a defined
-    precedence when more than one exists.
+5. **Third-party themes:** if templates become Lua programs, are external
+   themes in scope? If so, sandboxing (decision-6/TASK-86) becomes a
+   prerequisite.
+6. **Frontend edge cases:** which real HTMX/Alpine/Tailwind attribute/value
+   forms must the lexer accept before hex adoption is allowed? The fixture
+   in §4.6 is the minimum.
+7. **Data-file lookup:** how sibling, parent, and root data files combine,
+   and how theme overlays merge their globals.
+8. **Data vs handler data:** how data-file variables merge with the view
+   model supplied by the handler, and which side wins on collision.
+9. **Teal/Fennel selection:** one data file per directory, or a defined
+   precedence when more than one exists.
 
 ---
 

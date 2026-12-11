@@ -17,15 +17,22 @@ app code, but the dangerous path must be explicit.
 ## Decision
 
 Unescaped output is an explicit, documented escape hatch. Escaped forms
-(`#{}`, `=`) remain the default. Unescaped forms are accepted only through the
-documented trusted-value path (for example a `template.HTML` value or a
-documented safe helper); arbitrary client JavaScript is not executed. Raw code
-is limited to the documented Go-template escape hatch.
+(`#{}`, `=`) remain the default. `!{}` text interpolation and `!=` buffered
+text/code compile through a documented `safeHTML` helper that returns
+`template.HTML`; `template.HTML` values remain accepted. The author explicitly
+marks the value trusted. Unescaped attribute values use the same marker but are
+a restricted case: `html/template` still applies attribute-context escaping, and
+the mixed `=`/`!=` attribute-flag bug must be fixed or explicitly diagnosed.
+Arbitrary client JavaScript is not executed. Unbuffered `-` raw code is deferred
+to m-6 TASK-13 and is not part of v1.
 
 ## Consequences
 
-- Tests cover escaped versus unescaped output and trusted-value handling.
+- Tests cover escaped versus unescaped text, `safeHTML`, `template.HTML`, and
+  the restricted attribute path, including the mixed `=`/`!=` bug.
 - Documentation warns that unescaped output bypasses contextual escaping.
 - No default behaviour is changed for ordinary interpolation.
-- The exact trusted-value helper and raw-code restrictions remain to be
-  settled during implementation.
+- `safeHTML` is part of the compiler runtime helper surface that hex/view must
+  merge when templates use `!{}` or `!=`.
+- Raw `-` code, deeper Pug unescaping, and attribute-value raw injection are
+  deferred to m-6 rather than being approximated.
