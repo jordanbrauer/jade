@@ -92,6 +92,40 @@ Requirements:
 - B runtime helpers are exposed through a documented `RuntimeFuncMap` that
   hex/view can merge with app funcs.
 
+## Frontend attribute preservation (decision-15)
+
+HTMX, Alpine and Tailwind attribute names and values are client-side syntax.
+The compiler passes them through and never evaluates client JavaScript:
+
+- every attribute name is emitted as written, including `hx-*`, `x-*`,
+  `@click`, `:class`, `x-on:...` and `hx-on::...`;
+- Tailwind arbitrary values keep their brackets, parentheses, colons and
+  quotes;
+- a quoted value is one value: quotes, braces, brackets, parentheses and
+  colons inside it do not split or end it. A backslash escapes the delimiter
+  quote (`@click="alert(\"hi\")"`) and is decoded again, because HTML has no
+  backslash escapes; only the delimiter is decoded, so a backslash before the
+  other quote character survives for client-side JavaScript
+  (`@click="it\'s"` keeps `it\'s`). A quoted value cannot end in a lone
+  backslash: it escapes the closing quote, which is reported as an unterminated
+  attribute list;
+- HTML entity encoding (`&#39;`, `&#34;`, `&amp;`, `&lt;`, `&gt;`) is the only
+  transformation of a single- or double-quoted value, so the browser decodes
+  the exact value the template author wrote. The `!=` form is emitted without
+  it;
+- such a value is emitted as attribute text, not converted into a
+  `{{ print ... }}` action, so `@click="count += 1"`,
+  `:class="open ? 'a' : 'b'"` and `hx-on::...` are never parsed, translated or
+  evaluated by the compiler. As everywhere in dialect A, the emitted text is
+  template source: a value that literally contains `{{ ... }}` is a template
+  action;
+- backtick values keep their previous behaviour (Go template string
+  literals); the pass-through rule above covers single- and double-quoted
+  values;
+- `testdata/frontend/interop.pug` is the executable fixture. It compiles,
+  parses as `html/template`, renders, and every attribute name and decoded
+  value is asserted exactly (`jade_frontend_test.go`).
+
 ## Filesystem and template-set semantics
 
 Hex/view walks a template tree and loads every file matching a registered

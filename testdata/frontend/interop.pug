@@ -1,0 +1,79 @@
+doctype html
+html
+  head
+    title Frontend attribute interoperability
+  body
+    //- HTMX: request verbs, targets, swaps, triggers, values, events and
+    //- modifiers. The event name after `hx-on::` is client-side JavaScript.
+    div#htmx(
+      hx-get="/contacts"
+      hx-post="/contacts"
+      hx-put="/contacts/1"
+      hx-patch="/contacts/1"
+      hx-delete="/contacts/1"
+      hx-target="#contacts"
+      hx-swap="outerHTML settle:50ms"
+      hx-trigger="every 2s [document.visibilityState === 'visible']"
+      hx-vals='{"page": 1, "tags": ["a", "b"]}'
+      hx-headers='{"X-Requested-With": "jade"}'
+      hx-boost="true"
+      hx-push-url="true"
+      hx-indicator="#spinner"
+      hx-include="#contact-email"
+      hx-select="#contacts"
+      hx-ext="json-enc"
+      hx-confirm="Delete this contact? It isn't reversible."
+      hx-on::after-request="if (event.detail.successful) { console.log('saved') }"
+      hx-on:click="return true"
+    )
+    input#contact-email(type="email" name="email")
+    span#spinner.spinner
+
+    //- Alpine: x-data JSON, state, bindings, listeners, shorthands and
+    //- modifiers. `$event` stays literal text; it is never a Go template
+    //- variable.
+    div#alpine(
+      x-data="{ open: false, count: 0, label: 'Ada' }"
+      x-init="count = 1"
+      x-effect="label = open ? 'open' : 'closed'"
+      x-show="open"
+      x-cloak
+      x-ignore
+      x-ref="root"
+      x-teleport="#portal"
+      x-transition:enter="transition ease-out duration-200"
+      @keydown.escape.window="open = false"
+      @click.stop.prevent="count += 1"
+      :class="open ? 'is-open' : 'is-closed'"
+      x-on:click.outside="open = false"
+      x-bind:aria-expanded="open"
+      x-on:custom-event="count = $event.detail.count"
+    )
+      template#alpine-if(x-if="open")
+        p#alpine-text(x-text="label") Open
+      template#alpine-for(x-for="item in [1, 2, 3]")
+        span#alpine-model(x-model="label" x-modelable="label" x-html="label" x-ref="item") item
+
+    //- Tailwind: variants, arbitrary values with brackets and parentheses,
+    //- important and opacity modifiers, and quotes inside an arbitrary value.
+    div#tailwind(
+      class="hover:bg-red-500 sm:p-4 group-data-[state=open]:block data-[state=open]:bg-white bg-[url('/img/hero.png')] w-[calc(100%-2rem)] text-[color:var(--brand)] !p-0 bg-black/50"
+    )
+      p#tailwind-arbitrary(class="grid-cols-[repeat(2,minmax(0,1fr))] h-[calc(100vh-4rem)] after:content-['*'] bg-[url(\"/img/x.png\")]") tailwind
+
+    //- Quoted values keep quotes, braces, brackets, parentheses and colons in
+    //- one value instead of splitting on the punctuation.
+    div#punctuation(
+      data-double-quotes="He said \"hello\""
+      data-single-quotes='It\'s fine'
+      data-braces="{ not: a template }"
+      data-brackets="items[0][1]"
+      data-parens="calc(100% - (2 * 1rem))"
+      data-colons="hover:bg-black data-[state=open]:block"
+      data-json='{"name": "Ada", "pets": ["cat", "dog"]}'
+      data-spaced-quote="a \"quoted\" word"
+    )
+
+    //- Dialect A expression attributes still emit template actions alongside
+    //- the opaque client-side values.
+    a#expression(href=.URL class=.Class) link

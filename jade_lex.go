@@ -580,7 +580,7 @@ func lexAttr(l *lexer) stateFn {
 	for {
 		switch r := l.next(); {
 		case r == '"' || r == '\'':
-			l.toStopRune(r, false)
+			l.toClosingQuote(r)
 		case r == '`':
 			// A JS-style template literal may span lines, so only the closing
 			// backtick or EOF terminates it. EOF is an error: without it the
@@ -716,6 +716,31 @@ func (l *lexer) skipSpaces() (out int) {
 			l.backup()
 			return -1
 		default:
+			l.backup()
+			return
+		}
+	}
+}
+
+// toClosingQuote consumes a quoted attribute value up to and including its
+// closing quote. A backslash escapes the next rune, so a client-side value may
+// contain its own delimiter (`@click="alert(\"hi\")"`) without ending the
+// token. The escape stays in the token; the emitter decodes it again so the
+// browser sees the string the template author wrote.
+func (l *lexer) toClosingQuote(q rune) {
+	for {
+		switch r := l.next(); {
+		case r == '\\':
+			switch l.next() {
+			case eof, '\r', '\n':
+				// A trailing escape does not continue a quoted value onto the
+				// next line; the caller reports the unterminated attribute list.
+				l.backup()
+				return
+			}
+		case r == q:
+			return
+		case r == eof || r == '\r' || r == '\n':
 			l.backup()
 			return
 		}

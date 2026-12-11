@@ -174,43 +174,67 @@ func filterJsEsc(rs []rune) {
 	}
 }
 
-func ifAttrArgString(a string, unesc bool) (string, bool) {
+// attrLiteral reports whether a is one quoted attribute value captured as a
+// single token, and returns that value decoded. Client-side expressions
+// (Alpine, HTMX, Tailwind) are opaque: the only translation is undoing the
+// backslash that let the value contain its own delimiter quote, because HTML
+// has no backslash escapes. Braces, brackets, parentheses, colons and other
+// backslashes are preserved byte for byte; the value is never parsed,
+// evaluated or normalised.
+//
+// A backtick value is only a literal when it carries no `${...}`
+// interpolation: filterString turns an interpolated value into a Go template
+// expression before this check, as it always has.
+func attrLiteral(a string) (string, bool) {
 	if len(a) < 2 {
-		// An empty or single-rune value cannot be a complete quoted string;
-		// indexing [1:len-1] would slice backwards.
 		return "", false
 	}
-	var (
-		str   = []rune(a)
-		lng   = len(str)
-		first = str[0]
-		last  = str[lng-1]
-	)
-
-	switch first {
-	case '"', '\'':
-		if first == last {
-			for k, v := range str[1 : lng-1] {
-				if v == first && str[k] != '\\' {
-					return "", false
-				}
-			}
-			if unesc {
-				return string(str[1 : lng-1]), true
-			}
-			return html.EscapeString(string(str[1 : lng-1])), true
+	q := a[0]
+	if (q != '"' && q != '\'' && q != '`') || a[len(a)-1] != q {
+		return "", false
+	}
+	if q == '`' {
+		inner := a[1 : len(a)-1]
+		if strings.ContainsAny(inner, "`") || strings.Contains(inner, "${") {
+			return "", false
 		}
-	case '`':
-		if first == last {
-			if !strings.ContainsAny(string(str[1:lng-1]), "`") {
-				if unesc {
-					return string(str[1 : lng-1]), true
-				}
-				return html.EscapeString(string(str[1 : lng-1])), true
-			}
+		return inner, true
+	}
+	var b strings.Builder
+	b.Grow(len(a) - 2)
+	for i := 1; i < len(a)-1; i++ {
+		c := a[i]
+		switch {
+		case c == '\\' && i+1 < len(a)-1 && a[i+1] == q:
+			b.WriteByte(q)
+			i++
+		case c == q:
+			// An unescaped inner delimiter means this is not a single literal
+			// (for example `"a" " " "b"` after attributes are merged).
+			return "", false
+		default:
+			b.WriteByte(c)
 		}
 	}
-	return "", false
+	return b.String(), true
+}
+
+// isQuoteQuoted reports whether a starts with a single or double quote, the
+// two quote styles that are always attribute literals rather than Go template
+// expressions.
+func isQuoteQuoted(a string) bool {
+	return len(a) >= 2 && (a[0] == '"' || a[0] == '\'')
+}
+
+func ifAttrArgString(a string, unesc bool) (string, bool) {
+	val, ok := attrLiteral(a)
+	if !ok {
+		return "", false
+	}
+	if unesc {
+		return val, true
+	}
+	return html.EscapeString(val), true
 }
 
 func ternary(a string) (string, bool) {
@@ -243,30 +267,44 @@ func (l *tagNode) WriteIn(b io.Writer) {
 	if len(l.AttrName) > 0 {
 		fmt.Fprint(attr, tag__arg_bgn)
 		for k, name := range l.AttrName {
+			// A quoted value is a client-side string, not a Go expression, so a
+			// single- or double-quoted one is emitted before filterString can
+			// rewrite it as an expression. Backtick values still go through the
+			// filter first because it is what expands `${...}` interpolation.
+			if isQuoteQuoted(l.AttrCode[k]) {
+				if arg, ok := ifAttrArgString(l.AttrCode[k], l.AttrUesc[k]); ok {
+					fmt.Fprintf(attr, tag__arg_str, name, arg)
+					continue
+				}
+			}
+
 			attrStr := filterString(l.AttrCode[k])
 
 			if arg, ok := ifAttrArgString(attrStr, l.AttrUesc[k]); ok {
 				fmt.Fprintf(attr, tag__arg_str, name, arg)
+				continue
+			}
 
-			} else if !golang_mode {
+			if !golang_mode {
 				fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
-
-			} else if _, err := parser.ParseExpr(attrStr); err == nil {
+				continue
+			}
+			if _, err := parser.ParseExpr(attrStr); err == nil {
 				if l.AttrUesc[k] {
 					fmt.Fprintf(attr, tag__arg_une, name, l.pos, attrStr)
 				} else {
 					fmt.Fprintf(attr, tag__arg_esc, name, l.pos, attrStr)
 				}
-
-			} else if arg, ok := ternary(attrStr); ok {
-				if l.AttrUesc[k] {
-					fmt.Fprintf(attr, tag__arg_une, name, l.pos, arg)
-				} else {
-					fmt.Fprintf(attr, tag__arg_esc, name, l.pos, arg)
-				}
-
-			} else {
+				continue
+			}
+			arg, ok := ternary(attrStr)
+			if !ok {
 				l.tr.fail(l.pos, "attribute %q: cannot emit expression %q", name, attrStr)
+			}
+			if l.AttrUesc[k] {
+				fmt.Fprintf(attr, tag__arg_une, name, l.pos, arg)
+			} else {
+				fmt.Fprintf(attr, tag__arg_esc, name, l.pos, arg)
 			}
 		}
 		fmt.Fprint(attr, tag__arg_end)
