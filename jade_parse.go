@@ -1,9 +1,11 @@
 package jade
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"io/ioutil"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -16,7 +18,7 @@ func (t *tree) topParse() {
 	)
 	if token.typ == itemExtends {
 		ext = true
-		t.Root.append(t.parseSubFile(token.val))
+		t.Root.append(t.parseSubFile(token))
 		token = t.nextNonSpace()
 	}
 	for {
@@ -34,12 +36,12 @@ func (t *tree) topParse() {
 		case itemEOF:
 			return
 		case itemExtends:
-			t.errorf(`Declaration of template inheritance ("extends") should be the first thing in the file. There can only be one extends statement per file.`)
+			t.errorfAt(token, `declaration of template inheritance ("extends") must be the first statement in the file; there can be only one extends per file`)
 		case itemError:
-			t.errorf("%s line: %d\n", token.val, token.line)
+			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
 		default:
 			if ext {
-				t.errorf(`Only import, named blocks and mixins can appear at the top level of an extending template`)
+				t.errorfAt(token, `only include, named blocks and mixins can appear at the top level of an extending template`)
 			}
 			t.Root.append(t.hub(token))
 		}
@@ -58,19 +60,22 @@ func (t *tree) hub(token item) (n node) {
 		case itemText, itemComment, itemHTMLTag:
 			return t.newText(token.pos, []byte(token.val), token.typ)
 		case itemCode:
-			t.errorfAt(token.line, "unbuffered code is not supported yet; use a data field or a template function")
+			t.errorfAt(token, "unbuffered code is not supported yet; use a data field or a template function")
 		case itemCodeBuffered, itemCodeUnescaped:
+			if strings.TrimSpace(token.val) == "" {
+				t.errorfAt(token, "buffered code is missing an expression")
+			}
 			return t.newCode(token.pos, token.val, token.typ)
 		case itemMixinBlock:
-			t.errorfAt(token.line, "mixin blocks are not supported yet; inline the content or pass it as an argument")
+			t.errorfAt(token, "mixin blocks are not supported yet; inline the content or pass it as an argument")
 		case itemIf, itemUnless:
 			return t.parseIf(token)
 		case itemWhile:
-			t.errorfAt(token.line, "while is not supported; use each ... in ... for iteration")
+			t.errorfAt(token, "while is not supported; use each ... in ... for iteration")
 		case itemFor, itemEach:
 			return t.parseFor(token)
 		case itemCase:
-			t.errorfAt(token.line, "case is not supported yet; use if/else if")
+			t.errorfAt(token, "case is not supported yet; use if/else if")
 		case itemBlock, itemBlockPrepend, itemBlockAppend:
 			return t.parseBlock(token)
 		case itemMixinCall:
@@ -79,15 +84,15 @@ func (t *tree) hub(token item) (n node) {
 			return t.parseInclude(token)
 		case itemDoctype:
 			if strings.HasPrefix(strings.TrimSpace(token.val), "xml") {
-				t.errorfAt(token.line, "doctype xml is not supported; html/template escapes XML processing instructions")
+				t.errorfAt(token, "doctype xml is not supported; html/template escapes XML processing instructions")
 			}
 			return t.newDoctype(token.pos, token.val)
 		case itemFilter:
 			return t.parseFilter(token)
 		case itemError:
-			t.errorf("Error lex: %s line: %d\n", token.val, token.line)
+			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
 		default:
-			t.errorf(`Error hub(): unexpected token  "%s"  type  "%s"`, token.val, token.typ)
+			t.errorfAt(token, "unexpected token %q (type %s)", token.val, token.typ)
 		}
 	}
 }
@@ -106,9 +111,9 @@ Loop:
 	t.backup()
 	switch tk.val {
 	case "go":
-		t.errorfAt(tk.line, ":go filter is not supported; Go code generation is retired")
+		t.errorfAt(tk, ":go filter is not supported; Go code generation is retired")
 	default:
-		t.errorfAt(tk.line, "filter :%s is not supported", tk.val)
+		t.errorfAt(tk, "filter :%s is not supported", tk.val)
 	}
 	return t.newList(tk.pos) // for return nothing
 }
@@ -192,7 +197,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				aname = stack[0]
 				stack = stack[:0]
 			default:
-				t.errorf("unexpected '='")
+				t.errorfAt(token, "unexpected '=' in attribute list")
 			}
 		case itemAttrComma:
 			equal = false
@@ -217,8 +222,10 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				tag.attr(aname, qw+aname+qw, unesc)
 			}
 			return
+		case itemError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
 		default:
-			t.errorf("unexpected %s", token.val)
+			t.errorfAt(token, "unexpected %q in attribute list", token.val)
 		}
 	}
 }
@@ -259,6 +266,9 @@ func (t *tree) parseFor(tk item) node {
 		deep = tk.depth
 		cond = t.newCond(tk.pos, tk.val, tk.typ)
 	)
+	if _, _, src, ok := cond.parseForArgs(); !ok || strings.TrimSpace(src) == "" {
+		t.errorfAt(tk, "malformed %s: expected %q or %q", strings.ToLower(tk.typ.String()), "val in expr", "val, key in expr")
+	}
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
@@ -302,7 +312,7 @@ Loop:
 	t.backup()
 	for _, name := range mixin.AttrName {
 		if strings.HasPrefix(name, "...") {
-			t.errorfAt(tk.line, "rest mixin parameters are not supported yet; pass a slice")
+			t.errorfAt(tk, "rest mixin parameters are not supported yet; pass a slice")
 		}
 	}
 	return mixin
@@ -311,7 +321,7 @@ Loop:
 func (t *tree) parseMixinUse(tk item) node {
 	tMix, ok := t.mixin[tk.val]
 	if !ok {
-		t.errorf(`Mixin "%s" must be declared before use.`, tk.val)
+		t.errorfAt(tk, "mixin %q must be declared before use", tk.val)
 	}
 	var (
 		deep  = tk.depth
@@ -397,64 +407,91 @@ func (t *tree) parseBlock(tk item) *blockNode {
 func (t *tree) parseInclude(tk item) *listNode {
 	switch ext := filepath.Ext(tk.val); ext {
 	case ".jade", ".pug", "":
-		return t.parseSubFile(tk.val)
+		return t.parseSubFile(tk)
 	case ".js", ".css", ".tpl", ".md":
+		// Raw includes are inlined verbatim; they are never compiled as Pug.
+		_, bb, err := t.resolveInclude(tk.val)
+		if err != nil {
+			t.errorfAtCause(tk, err, "include %q: %v", tk.val, err)
+		}
 		ln := t.newList(tk.pos)
-		ln.append(t.newText(tk.pos, t.read(tk.val), itemText))
+		ln.append(t.newText(tk.pos, bb, itemText))
 		return ln
 	default:
-		t.errorf(`file extension  "%s"  is not supported`, ext)
+		t.errorfAt(tk, "include %q: file extension %q is not supported", tk.val, ext)
 		return nil
 	}
 }
 
-func (t *tree) parseSubFile(path string) *listNode {
-	var incTree = New(t.resolvePath(path))
+// parseSubFile parses an included or extended Pug file into this tree. Blocks
+// and mixins are shared with the sub-template so an extending page composes
+// with its layout. Diagnostics from the sub-template keep their own file and
+// line instead of being wrapped in the caller's position.
+func (t *tree) parseSubFile(tk item) *listNode {
+	path, bb, err := t.resolveInclude(tk.val)
+	if err != nil {
+		t.errorfAtCause(tk, err, "%s %q: %v", includeVerb(tk.typ), tk.val, err)
+	}
+	for _, seen := range t.stack {
+		if seen == path {
+			chain := append(append([]string(nil), t.stack...), path)
+			t.errorfAt(tk, "%s cycle: %s", includeVerb(tk.typ), strings.Join(chain, " -> "))
+		}
+	}
 
+	incTree := New(path)
 	incTree.block = t.block
 	incTree.mixin = t.mixin
 	incTree.fs = t.fs
+	incTree.stack = append(append([]string(nil), t.stack...), path)
 
-	_, err := incTree.Parse(t.read(path))
-	if err != nil {
-		d, _ := os.Getwd()
-		t.errorf(`in '%s' subtemplate '%s': parseSubFile() error: %s`, d, path, err)
+	if _, err := incTree.Parse(bb); err != nil {
+		t.abort(err)
 	}
-
 	return incTree.Root
 }
 
-func (t *tree) read(path string) []byte {
-	path = t.resolvePath(path)
-	bb, err := readFile(path, t.fs)
+// includeVerb returns the source keyword for an include or extends token.
+func includeVerb(t itemType) string {
+	if t == itemExtends {
+		return "extends"
+	}
+	return "include"
+}
 
-	if os.IsNotExist(err) {
-
-		if ext := filepath.Ext(path); ext == "" {
-			if _, er := os.Stat(path + ".jade"); os.IsNotExist(er) {
-				if _, er = os.Stat(path + ".pug"); os.IsNotExist(er) {
-					wd, _ := os.Getwd()
-					t.errorf("in '%s' subtemplate '%s': file path error: '.jade' or '.pug' file required", wd, path)
-				} else {
-					ext = ".pug"
-				}
-			} else {
-				ext = ".jade"
-			}
-			bb, err = readFile(path+ext, t.fs)
+// resolveInclude resolves path relative to the current template's directory,
+// preferring the canonical .pug extension over the .jade alias when the path
+// has no extension. It returns the resolved path and the file's bytes.
+func (t *tree) resolveInclude(path string) (string, []byte, error) {
+	joined := t.resolvePath(path)
+	if filepath.Ext(joined) != "" {
+		bb, err := readFile(joined, t.fs)
+		return joined, bb, err
+	}
+	var missing error
+	for _, ext := range []string{".pug", ".jade"} {
+		bb, err := readFile(joined+ext, t.fs)
+		if err == nil {
+			return joined + ext, bb, nil
 		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return joined, nil, err
+		}
+		missing = err
 	}
-	if err != nil {
-		wd, _ := os.Getwd()
-		t.errorf(`%s  work dir: %s `, err, wd)
-	}
-	return bb
+	return joined, nil, fmt.Errorf("no %s.pug or %s.jade file found (%w)", joined, joined, missing)
 }
 
 func (t *tree) resolvePath(path string) string {
 	currentTmplDir, _ := filepath.Split(t.Name)
 	path = filepath.Join(currentTmplDir, path)
-	return filepath.ToSlash(path)
+	return pathKey(path)
+}
+
+// pathKey normalises a template path so include-cycle detection compares
+// resolved paths rather than their spelling.
+func pathKey(path string) string {
+	return filepath.ToSlash(filepath.Clean(path))
 }
 
 func readFile(fname string, fs http.FileSystem) ([]byte, error) {

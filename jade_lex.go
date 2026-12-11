@@ -1,6 +1,8 @@
 package jade
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -10,10 +12,47 @@ func lexIndents(l *lexer) stateFn {
 		l.depth = 0
 		l.emit(itemEmptyLine)
 	} else {
+		if msg := l.checkIndent(d); msg != "" {
+			// Point the diagnostic at the first non-space rune of the line.
+			l.start = l.pos
+			return l.errorf("%s", msg)
+		}
 		l.depth = d
 		l.emit(itemIdent)
 	}
 	return lexTags
+}
+
+// checkIndent validates one line's indentation against the enclosing lines. A
+// deeper line opens a new level; a dedent must return to a level that is
+// already open, so a stray half-dedent is reported instead of being silently
+// re-parented by the parser. Mixing tabs and spaces on one line is rejected
+// too, because TabSize makes the rendered nesting ambiguous.
+func (l *lexer) checkIndent(d int) string {
+	// lexIndents is entered with start at the beginning of the line, so the
+	// pending input is exactly this line's leading whitespace.
+	if ws := l.input[l.start:l.pos]; strings.Contains(ws, " ") && strings.Contains(ws, "\t") {
+		return "inconsistent indentation: line mixes tabs and spaces"
+	}
+	stack := l.indentStack
+	top := stack[len(stack)-1]
+	switch {
+	case d > top:
+		l.indentStack = append(stack, d)
+	case d < top:
+		for len(stack) > 1 && stack[len(stack)-1] > d {
+			stack = stack[:len(stack)-1]
+		}
+		l.indentStack = stack
+		if top = stack[len(stack)-1]; top != d {
+			levels := make([]string, len(stack))
+			for i, v := range stack {
+				levels[i] = strconv.Itoa(v)
+			}
+			return fmt.Sprintf("inconsistent indentation: %d space(s) does not continue an enclosing line (open indents: %s space(s))", d, strings.Join(levels, ", "))
+		}
+	}
+	return ""
 }
 func (l *lexer) indents() (depth int) {
 	for {
@@ -40,7 +79,7 @@ func lexEndLine(l *lexer) stateFn {
 			l.emit(itemEndL)
 			return lexIndents
 		}
-		return l.errorf("lexTags: standalone '\\r' ")
+		return l.errorf("unexpected carriage return; end the line with \\n or \\r\\n")
 	case r == '\n':
 		l.emit(itemEndL)
 		return lexIndents
@@ -49,7 +88,7 @@ func lexEndLine(l *lexer) stateFn {
 		l.emit(itemEOF)
 		return nil
 	default:
-		return l.errorf("lexEndLine: unexpected token %#U `%s`", r, string(r))
+		return l.errorf("unexpected character %q at end of line", string(r))
 	}
 }
 
@@ -75,7 +114,7 @@ func lexTags(l *lexer) stateFn {
 			l.ignore()
 			return lexLongText
 		}
-		return l.errorf("lexTags: class name cannot start with a space.")
+		return l.errorf("class name cannot start with a space")
 	case r == '#':
 		l.emit(itemDiv)
 		return lexID
@@ -99,7 +138,7 @@ func lexTags(l *lexer) stateFn {
 			}
 			return lexFilter
 		}
-		return l.errorf("lexTags: expect filter name")
+		return l.errorf("expected a filter name after ':'")
 	case r == '|':
 		r = l.next()
 		if r != ' ' {
@@ -116,7 +155,7 @@ func lexTags(l *lexer) stateFn {
 		if l.emitWordByType(itemMixinCall) {
 			return lexAfterTag
 		}
-		return l.errorf("lexTags: expect mixin name")
+		return l.errorf("expected a mixin name after '+'")
 	case r == '/':
 		return lexComment
 	case r == '-':
@@ -125,14 +164,18 @@ func lexTags(l *lexer) stateFn {
 	case r == '=':
 		l.skipSpaces()
 		l.ignore()
-		l.emitLineByType(itemCodeBuffered)
+		if !l.emitLineByType(itemCodeBuffered) {
+			return l.errorf("buffered code is missing an expression")
+		}
 		return lexEndLine
 	case r == '!':
 		np := l.next()
 		if np == '=' {
 			l.skipSpaces()
 			l.ignore()
-			l.emitLineByType(itemCodeUnescaped)
+			if !l.emitLineByType(itemCodeUnescaped) {
+				return l.errorf("buffered code is missing an expression")
+			}
 			return lexEndLine
 		}
 		if np == '!' && l.next() == '!' && l.depth == 0 {
@@ -144,12 +187,12 @@ func lexTags(l *lexer) stateFn {
 			}
 			return lexEndLine
 		}
-		return l.errorf("expect '=' after '!'")
+		return l.errorf("expected '=' after '!'")
 	case isAlphaNumeric(r):
 		l.backup()
 		return lexTagName
 	default:
-		return l.errorf("lexTags: unexpected token %#U `%s`", r, string(r))
+		return l.errorf("unexpected character %q", string(r))
 	}
 }
 
@@ -160,13 +203,13 @@ func lexID(l *lexer) stateFn {
 	if l.emitWordByType(itemID) {
 		return lexAfterTag
 	}
-	return l.errorf("lexID: expect id name")
+	return l.errorf("expected an id name after '#'")
 }
 func lexClass(l *lexer) stateFn {
 	if l.emitWordByType(itemClass) {
 		return lexAfterTag
 	}
-	return l.errorf("lexClass: expect class name")
+	return l.errorf("expected a class name after '.'")
 }
 
 func lexFilter(l *lexer) stateFn {
@@ -201,7 +244,7 @@ func lexComment(l *lexer) stateFn {
 			return lexIndents
 		}
 	}
-	return l.errorf("lexComment: unexpected token '%#U' expect '/'", sp)
+	return l.errorf("expected '//' to open a comment")
 }
 
 //
@@ -328,7 +371,7 @@ Loop:
 			l.toStopRune('\'', false)
 		case r == '\n', r == eof:
 			l.backup()
-			l.errorf("interpolation error: expect '}'")
+			l.errorf("unterminated interpolation: expected '}'")
 			return
 		case r == '}':
 			break Loop
@@ -338,6 +381,23 @@ Loop:
 	l.emit(item)
 	l.next()
 	l.ignore()
+}
+
+// headRequirement returns the missing part of a block keyword whose line head
+// is empty, so `if` with no condition is a diagnostic instead of a silently
+// dropped keyword.
+func headRequirement(w itemType) string {
+	switch w {
+	case itemIf, itemUnless, itemCase, itemWhile:
+		return "needs a condition"
+	case itemEach, itemFor:
+		return `needs a loop expression, e.g. "each val in .Items"`
+	case itemInclude:
+		return "needs a file path"
+	case itemBlockAppend, itemBlockPrepend:
+		return "needs a block name"
+	}
+	return "needs a value"
 }
 
 func lexTagName(l *lexer) stateFn {
@@ -364,7 +424,7 @@ func lexTagName(l *lexer) stateFn {
 						} else if w == itemDoctype {
 							l.emit(w)
 						} else {
-							return l.errorf("lexTagName: itemExtends need path ")
+							return l.errorf("extends needs a template path")
 						}
 						return lexEndLine
 					} else {
@@ -379,14 +439,20 @@ func lexTagName(l *lexer) stateFn {
 						l.toStopRune(' ', true)
 						l.skipSpaces()
 						l.ignore()
-						l.emitLineByType(itemBlockPrepend)
+						if !l.emitLineByType(itemBlockPrepend) {
+							return l.errorf("%s", headRequirement(itemBlockPrepend))
+						}
 					} else if strings.HasPrefix(l.input[l.pos:], "append ") {
 						l.toStopRune(' ', true)
 						l.skipSpaces()
 						l.ignore()
-						l.emitLineByType(itemBlockAppend)
+						if !l.emitLineByType(itemBlockAppend) {
+							return l.errorf("%s", headRequirement(itemBlockAppend))
+						}
 					} else {
-						l.emitLineByType(itemBlock)
+						if !l.emitLineByType(itemBlock) {
+							return l.errorf("block needs a name")
+						}
 					}
 					return lexEndLine
 				case itemBlockAppend, itemBlockPrepend,
@@ -396,12 +462,16 @@ func lexTagName(l *lexer) stateFn {
 
 					l.skipSpaces()
 					l.ignore()
-					l.emitLineByType(w)
+					if !l.emitLineByType(w) {
+						return l.errorf("%s %s", strings.ToLower(w.String()), headRequirement(w))
+					}
 					return lexEndLine
 				case itemMixin:
 					l.skipSpaces()
 					l.ignore()
-					l.emitWordByType(w)
+					if !l.emitWordByType(w) {
+						return l.errorf("mixin needs a name")
+					}
 					return lexAfterTag
 				case itemCaseWhen:
 					l.skipSpaces()
@@ -451,22 +521,26 @@ func lexAfterTag(l *lexer) stateFn {
 				return lexText
 			}
 		}
-		return l.errorf("lexAfterTag: %#U", r)
+		return l.errorf("unexpected character %q after a tag", string(r))
 	case r == '=':
 		l.skipSpaces()
 		l.ignore()
 		l.depth += 1
-		l.emitLineByType(itemCodeBuffered)
+		if !l.emitLineByType(itemCodeBuffered) {
+			return l.errorf("buffered code is missing an expression")
+		}
 		return lexEndLine
 	case r == '!':
 		if l.next() == '=' {
 			l.skipSpaces()
 			l.ignore()
 			l.depth += 1
-			l.emitLineByType(itemCodeUnescaped)
+			if !l.emitLineByType(itemCodeUnescaped) {
+				return l.errorf("buffered code is missing an expression")
+			}
 			return lexEndLine
 		}
-		return l.errorf("expect '=' after '!'")
+		return l.errorf("expected '=' after '!'")
 	case r == '#':
 		l.ignore()
 		return lexID
@@ -494,7 +568,7 @@ func lexAfterTag(l *lexer) stateFn {
 		l.backup()
 		return lexEndLine
 	default:
-		return l.errorf("lexAfterTag: %#U", r)
+		return l.errorf("unexpected character %q after a tag", string(r))
 	}
 }
 
@@ -508,11 +582,17 @@ func lexAttr(l *lexer) stateFn {
 		case r == '"' || r == '\'':
 			l.toStopRune(r, false)
 		case r == '`':
+			// A JS-style template literal may span lines, so only the closing
+			// backtick or EOF terminates it. EOF is an error: without it the
+			// scanner would spin forever on an unterminated value.
 			for {
 				r = l.next()
-				if r == '`' {
+				if r == '`' || r == eof {
 					break
 				}
+			}
+			if r == eof {
+				return l.errorf("unterminated backtick attribute value")
 			}
 		case r == '(':
 			// b1 += 1
@@ -521,7 +601,7 @@ func lexAttr(l *lexer) stateFn {
 			// b1 -= 1
 			// if b1 == -1 {
 			if b2 != 0 || b3 != 0 {
-				return l.errorf("lexAttrName: mismatched bracket")
+				return l.errorf("mismatched bracket: ')' closes an '[' or '{' group")
 			}
 			l.backup()
 			if l.pos > l.start {
@@ -536,14 +616,14 @@ func lexAttr(l *lexer) stateFn {
 		case r == ']':
 			b2 -= 1
 			if b2 == -1 {
-				return l.errorf("lexAttrName: mismatched bracket '['")
+				return l.errorf("mismatched bracket '['")
 			}
 		case r == '{':
 			b3 += 1
 		case r == '}':
 			b3 -= 1
 			if b3 == -1 {
-				return l.errorf("lexAttrName: mismatched bracket '{'")
+				return l.errorf("mismatched bracket '{'")
 			}
 		case r == ' ' || r == '\t':
 			l.backup()
@@ -580,7 +660,7 @@ func lexAttr(l *lexer) stateFn {
 				l.emit(itemAttrComma)
 			}
 		case r == eof:
-			return l.errorf("lexAttr: expected ')'")
+			return l.errorf("unterminated attribute list: expected ')'")
 		}
 	}
 }

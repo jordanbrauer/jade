@@ -44,7 +44,9 @@ func Parse(fname string, text []byte) (string, error) {
 		return "", err
 	}
 	bb := new(bytes.Buffer)
-	outTpl.WriteIn(bb)
+	if err := outTpl.emit(bb); err != nil {
+		return "", err
+	}
 	return bb.String(), nil
 }
 
@@ -68,7 +70,9 @@ func ParseWithFileSystem(fname string, text []byte, fs http.FileSystem) (str str
 	}
 
 	bb := new(bytes.Buffer)
-	outTpl.WriteIn(bb)
+	if err := outTpl.emit(bb); err != nil {
+		return "", err
+	}
 	return bb.String(), nil
 }
 
@@ -81,7 +85,12 @@ func ParseFileFromFileSystem(fname string, fs http.FileSystem) (str string, err 
 	return ParseWithFileSystem(fname, text, fs)
 }
 
-func (t *tree) WriteIn(b io.Writer) {
+// emit runs the binding pass and writes the tree's html/template source.
+// Failures are source-located diagnostics: emission never panics out of the
+// package and never writes compiler error text into the template.
+func (t *tree) emit(b io.Writer) (err error) {
+	defer t.recover(&err)
 	t.bind()
 	t.Root.WriteIn(b)
+	return nil
 }

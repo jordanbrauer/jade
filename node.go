@@ -64,6 +64,9 @@ func (l *listNode) String() string {
 	return b.String()
 }
 func (l *listNode) WriteIn(b io.Writer) {
+	if l == nil {
+		return
+	}
 	for _, n := range l.Nodes {
 		n.WriteIn(b)
 	}

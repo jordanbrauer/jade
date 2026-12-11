@@ -2,6 +2,7 @@ package jade_test
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -330,11 +331,15 @@ var upstreamFixtures = []upstreamFixture{
 	},
 }
 
-// unsupportedFixtures are constructs outside dialect A. Compilation must fail
-// with a real diagnostic instead of emitting a template that renders the wrong
-// HTML; TestUnsupportedFixtures asserts the message and a line number.
+// unsupportedFixtures are constructs outside dialect A or malformed input.
+// Compilation must fail with a real, source-located diagnostic instead of
+// emitting a template that renders the wrong HTML. TestUnsupportedFixtures
+// asserts the Pug file, line, column and message of the *jade.Error.
+// wantFile defaults to path; set it when the diagnostic is raised in an
+// included or extended file rather than in the entry template.
 var unsupportedFixtures = []struct {
 	path     string
+	wantFile string
 	wantErr  string
 	wantLine int
 }{
@@ -348,9 +353,23 @@ var unsupportedFixtures = []struct {
 	{path: "unsupported/mixin-rest.pug", wantErr: "rest mixin parameters are not supported", wantLine: 1},
 	{path: "unsupported/doctype-xml.pug", wantErr: "doctype xml is not supported", wantLine: 1},
 	{path: "unsupported/interpolation-escape.pug", wantErr: "escaped interpolation", wantLine: 1},
-	{path: "unsupported/mixin-undeclared.pug", wantErr: `Mixin "not-declared" must be declared before use`, wantLine: 1},
-	{path: "unsupported/missing-include.pug", wantErr: "file path error", wantLine: 2},
-	{path: "unsupported/include-extension.pug", wantErr: `file extension  ".json"  is not supported`, wantLine: 2},
+	{path: "unsupported/mixin-undeclared.pug", wantErr: `mixin "not-declared" must be declared before use`, wantLine: 1},
+	{path: "unsupported/missing-include.pug", wantErr: `include "missing-include-target": no`, wantLine: 2},
+	{path: "unsupported/include-extension.pug", wantErr: `file extension ".json" is not supported`, wantLine: 2},
+	// Malformed indentation: a dedent must return to an enclosing level, and a
+	// single line may not mix tabs and spaces.
+	{path: "unsupported/indent-dedent.pug", wantErr: "inconsistent indentation", wantLine: 3},
+	{path: "unsupported/indent-mixed.pug", wantErr: "line mixes tabs and spaces", wantLine: 2},
+	// Malformed expressions are rejected instead of being emitted verbatim.
+	{path: "unsupported/malformed-each.pug", wantErr: "malformed each", wantLine: 2},
+	{path: "unsupported/empty-code.pug", wantErr: "buffered code is missing an expression", wantLine: 2},
+	{path: "unsupported/empty-interpolation.pug", wantErr: "buffered code is missing an expression", wantLine: 1},
+	// Include and extends cycles are reported at the include statement that
+	// closes the cycle, in the file that contains it.
+	{path: "unsupported/cycle-a.pug", wantFile: "unsupported/cycle-b.pug", wantErr: "include cycle", wantLine: 2},
+	{path: "unsupported/cycle-b.pug", wantFile: "unsupported/cycle-a.pug", wantErr: "include cycle", wantLine: 2},
+	{path: "unsupported/cycle-page.pug", wantFile: "unsupported/cycle-layout.pug", wantErr: "extends cycle", wantLine: 1},
+	{path: "unsupported/cycle-layout.pug", wantFile: "unsupported/cycle-page.pug", wantErr: "extends cycle", wantLine: 1},
 }
 
 func fixtureRoot(t *testing.T) string {
@@ -574,8 +593,10 @@ func TestFixturesCoverage(t *testing.T) {
 	}
 }
 
-// TestUnsupportedFixtures proves unsupported constructs fail with a real
-// diagnostic (message and line) instead of silently emitting wrong output.
+// TestUnsupportedFixtures proves unsupported constructs and malformed input
+// fail with a real, source-located diagnostic (file, line, column and message)
+// instead of silently emitting wrong output, and that a failed compile returns
+// no template source at all.
 func TestUnsupportedFixtures(t *testing.T) {
 	root := fixtureRoot(t)
 	for _, tc := range unsupportedFixtures {
@@ -590,14 +611,34 @@ func TestUnsupportedFixtures(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected a diagnostic, got none; emitted:\n%s", emitted)
 			}
-			if !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("diagnostic %q does not contain %q", err, tc.wantErr)
-			}
-			if want := fmt.Sprintf("template:%d:", tc.wantLine); !strings.Contains(err.Error(), want) {
-				t.Fatalf("diagnostic %q does not report %s", err, want)
-			}
 			if emitted != "" {
 				t.Fatalf("failed compilation returned emitted source:\n%s", emitted)
+			}
+
+			var diag *jade.Error
+			if !errors.As(err, &diag) {
+				t.Fatalf("diagnostic is not a *jade.Error: %T %v", err, err)
+			}
+			wantFile := tc.wantFile
+			if wantFile == "" {
+				wantFile = tc.path
+			}
+			wantPath := filepath.Join(root, filepath.FromSlash(wantFile))
+			if diag.Name != wantPath {
+				t.Errorf("diagnostic file = %q, want %q", diag.Name, wantPath)
+			}
+			if diag.Line != tc.wantLine {
+				t.Errorf("diagnostic line = %d, want %d (%v)", diag.Line, tc.wantLine, err)
+			}
+			if diag.Col < 1 {
+				t.Errorf("diagnostic has no column: %v", err)
+			}
+			if !strings.Contains(diag.Msg, tc.wantErr) {
+				t.Errorf("diagnostic %q does not contain %q", diag.Msg, tc.wantErr)
+			}
+			// Callers see the same location in the rendered error text.
+			if want := fmt.Sprintf("%s:%d:", wantPath, tc.wantLine); !strings.Contains(err.Error(), want) {
+				t.Errorf("diagnostic %q does not report %q", err, want)
 			}
 		})
 	}

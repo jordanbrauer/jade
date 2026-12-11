@@ -55,6 +55,8 @@ type lexer struct {
 	depth         int  // current tag depth
 	interpolation int  // interpolation depth
 	longtext      bool // long text flag
+
+	indentStack []int // enclosing source indentation widths in spaces, innermost last
 }
 
 // next returns the next rune in the input.
@@ -74,8 +76,13 @@ func (l *lexer) next() rune {
 
 // peek returns but does not consume the next rune in the input.
 func (l *lexer) peek() rune {
+	// backup must undo the rune that next returned, so restore the previous
+	// width. Without this, a backup after peek steps over the peeked rune's
+	// width and can move pos before start.
+	width := l.width
 	r := l.next()
 	l.backup()
+	l.width = width
 	return r
 }
 
@@ -145,20 +152,29 @@ func (l *lexer) drain() {
 // lex creates a new scanner for the input string.
 func lex(name string, input []byte) *lexer {
 	l := &lexer{
-		name:  name,
-		input: string(input),
-		items: make(chan item),
-		line:  1,
+		name:        name,
+		input:       string(input),
+		items:       make(chan item),
+		line:        1,
+		indentStack: []int{0},
 	}
 	go l.run()
 	return l
 }
 
 func (l *lexer) run() {
+	// A panic in the scanning goroutine cannot be recovered by the parser, so
+	// it is turned into an error token (which the parser reports with its
+	// source position) instead of crashing the process.
+	defer func() {
+		if e := recover(); e != nil {
+			l.items <- item{itemError, l.start, fmt.Sprintf("internal compiler error: lexer panic: %v", e), l.line, l.depth}
+		}
+		close(l.items)
+	}()
 	for state := lexIndents; state != nil; {
 		state = state(l)
 	}
-	close(l.items)
 }
 
 // atTerminator reports whether the input is at valid termination character to

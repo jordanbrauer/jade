@@ -68,10 +68,15 @@ func (c *Compiler) Preprocess(name string, source []byte) (string, error)
 Requirements:
 
 - `Compile` and `Preprocess` return valid `html/template` source or an error.
+- Compile errors are `*jade.Error` values (`Name`, `Line`, `Col`, `Msg`, and an
+  optional `Err` cause) so callers can report or map them without parsing the
+  message text. A failed compile returns no source.
 - Compile errors include the template name, line, and where practical column.
 - Generated-template parse/execute errors are mapped back to the originating
   Pug file and line where the emitted source retains a source map; unmapped
-  positions are reported honestly.
+  positions are reported honestly. The compiler does not build a line map yet,
+  so adapter-side mapping of `html/template` errors is still future work
+  (decision-13).
 - The compiler never panics on malformed input and never writes diagnostics
   into the rendered output.
 - `New` resolves includes/extends relative to the calling template's path over
@@ -98,6 +103,17 @@ The compiler and hex still must agree on:
   self-contained.
 
 The fork test suite must cover the chosen mechanism before hex adoption.
+
+Current include resolution, which TASK-5 extends to `io/fs`:
+
+- paths resolve relative to the including template;
+- an extensionless `include`/`extends` resolves to `<path>.pug` first, then
+  `<path>.jade` (decision-12);
+- `.css`, `.js`, `.md` and `.tpl` includes are inlined verbatim; other
+  extensions are rejected with a diagnostic;
+- missing files, include cycles and `extends` cycles are source-located
+  diagnostics. A missing file's `Err` wraps the underlying `fs` error (for
+  example `fs.ErrNotExist`); a cycle diagnostic names the resolved path chain.
 
 ## Hex-side responsibilities
 

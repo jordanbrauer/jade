@@ -1,0 +1,2 @@
+go test fuzz v1
+string("777M(777=݀\xff")

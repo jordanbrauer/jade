@@ -7,7 +7,7 @@ package jade
 import (
 	"fmt"
 	"net/http"
-	"runtime"
+	"unicode/utf8"
 )
 
 // Tree is the representation of a single parsed template.
@@ -26,6 +26,8 @@ type tree struct {
 	bound bool // binding pass applied; see bind()
 
 	fs http.FileSystem // embedded file system
+
+	stack []string // resolved paths of the templates being parsed, root first
 }
 
 // Copy returns a copy of the Tree. Any parsing state is discarded.
@@ -104,36 +106,91 @@ func (t *tree) peekNonSpace() (token item) {
 	return token
 }
 
-// errorf formats the error and terminates processing.
-func (t *tree) errorf(format string, args ...interface{}) {
-	t.errorfAt(t.token[0].line, format, args...)
+// errorfAt formats the error at the supplied token's source position and
+// terminates processing. Callers that already hold the offending token use it
+// so a diagnostic does not drift to the next lookahead token.
+func (t *tree) errorfAt(tok item, format string, args ...interface{}) {
+	t.abort(t.diagnostic(tok.pos, format, args...))
 }
 
-// errorfAt formats the error at the supplied source line and terminates
-// processing. Callers that already hold the offending token use it so a
-// diagnostic does not drift to the next lookahead token.
-func (t *tree) errorfAt(line int, format string, args ...interface{}) {
+// errorfAtCause is errorfAt with an underlying cause attached, so callers can
+// use errors.Is on the returned diagnostic (for example fs.ErrNotExist).
+func (t *tree) errorfAtCause(tok item, cause error, format string, args ...interface{}) {
+	diag := t.diagnostic(tok.pos, format, args...)
+	diag.Err = cause
+	t.abort(diag)
+}
+
+// abort terminates processing with err. Parse's recover turns it into the
+// returned error; abort never escapes the package.
+func (t *tree) abort(err error) {
 	t.Root = nil
-	format = fmt.Sprintf("template:%d: %s", line, format)
-	panic(fmt.Errorf(format, args...))
+	panic(err)
+}
+
+// fail reports an emission-time diagnostic at a node's source position.
+// Emission only fails for states the parser should already have rejected, so a
+// failure is a diagnostic rather than placeholder text in the output.
+func (t *tree) fail(p pos, format string, args ...interface{}) {
+	t.abort(t.diagnostic(p, format, args...))
+}
+
+// diagnostic builds a source-located error for the byte offset p in this
+// tree's source.
+func (t *tree) diagnostic(p pos, format string, args ...interface{}) *Error {
+	line, col := t.lineCol(p)
+	return &Error{Name: t.Name, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
+}
+
+// lineCol maps a byte offset in the Pug source to a 1-based line and column.
+// Offsets outside the source are clamped instead of panicking.
+func (t *tree) lineCol(p pos) (line, col int) {
+	src := t.text
+	off := int(p)
+	if off < 0 {
+		off = 0
+	}
+	if off > len(src) {
+		off = len(src)
+	}
+	line = 1
+	start := 0
+	for i := 0; i < off; i++ {
+		if src[i] == '\n' {
+			line++
+			start = i + 1
+		}
+	}
+	return line, utf8.RuneCountInString(src[start:off]) + 1
 }
 
 //
 //
 //
 
-// recover is the handler that turns panics into returns from the top level of Parse.
+// recover is the handler that turns panics into returns from the top level of
+// Parse and emit. Every panic, including a runtime error, becomes a
+// source-located diagnostic: the compiler never panics on caller input.
 func (t *tree) recover(errp *error) {
 	e := recover()
-	if e != nil {
-		if _, ok := e.(runtime.Error); ok {
-			panic(e)
-		}
-		if t != nil {
+	if e == nil {
+		return
+	}
+	name := ""
+	if t != nil {
+		name = t.Name
+		if t.lex != nil {
 			t.lex.drain()
 			t.lex = nil
 		}
-		*errp = e.(error)
+	}
+	switch v := e.(type) {
+	case *Error:
+		*errp = v
+	case error:
+		*errp = &Error{Name: name, Msg: "internal compiler error: " + v.Error(), Err: v}
+	default:
+		*errp = &Error{Name: name, Msg: fmt.Sprintf("internal compiler error: %v", v)}
 	}
 }
 
@@ -142,6 +199,9 @@ func (t *tree) Parse(text []byte) (tree *tree, err error) {
 	t.bound = false
 	t.lex = lex(t.Name, text)
 	t.text = string(text)
+	if len(t.stack) == 0 {
+		t.stack = []string{pathKey(t.Name)}
+	}
 	t.topParse()
 	t.lex = nil
 	return t, nil

@@ -88,6 +88,33 @@ func main() {
 The FS-aware compiler API (`jade.New(fsys, ...)`), executable fixture suite
 and Go-expression dialect are tracked in the backlog.
 
+### Diagnostics
+
+A compile failure is a source-located `*jade.Error` that names the Pug
+template, the 1-based line and, where practical, the column:
+
+```text
+views/page.pug:2:9: while is not supported; use each ... in ... for iteration
+```
+
+Malformed indentation, unsupported constructs, missing includes, include and
+`extends` cycles and malformed expressions are reported this way. A failed
+compile returns no template source, so a caller can never render a half-built
+template, and the emitted `html/template` source never contains compiler error
+text. Panics are converted into diagnostics instead of escaping `Parse`; the
+`FuzzParse` target keeps that contract honest:
+
+```go
+var diag *jade.Error
+if errors.As(err, &diag) {
+	log.Printf("%s:%d:%d: %s", diag.Name, diag.Line, diag.Col, diag.Msg)
+}
+```
+
+```bash
+go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
+```
+
 ## Backlog
 
 This repository uses [Backlog.md](backlog/config.yml). Compiler work only —

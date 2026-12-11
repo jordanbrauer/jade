@@ -6,7 +6,6 @@ import (
 	"go/parser"
 	"html"
 	"io"
-	"log"
 	"regexp"
 	"strings"
 )
@@ -176,6 +175,11 @@ func filterJsEsc(rs []rune) {
 }
 
 func ifAttrArgString(a string, unesc bool) (string, bool) {
+	if len(a) < 2 {
+		// An empty or single-rune value cannot be a complete quoted string;
+		// indexing [1:len-1] would slice backwards.
+		return "", false
+	}
 	var (
 		str   = []rune(a)
 		lng   = len(str)
@@ -262,7 +266,7 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				}
 
 			} else {
-				log.Fatalln("Error tag attribute value ==> ", attrStr)
+				l.tr.fail(l.pos, "attribute %q: cannot emit expression %q", name, attrStr)
 			}
 		}
 		fmt.Fprint(attr, tag__arg_end)
@@ -350,14 +354,14 @@ func (l *condNode) WriteIn(b io.Writer) {
 	case itemFor, itemEach, itemForIfNotContain:
 		switch {
 		case l.forVal == "":
-			fmt.Fprintf(b, "\n{{ Error malformed each: %s }}", l.cond)
+			l.tr.fail(l.pos, "malformed each: %q", l.cond)
 		case l.forKey == "":
 			fmt.Fprintf(b, cond__for, l.forVal, l.forExpr)
 		default:
 			fmt.Fprintf(b, cond__for_kv, l.forKey, l.forVal, l.forExpr)
 		}
 	default:
-		fmt.Fprintf(b, "{{ Error Cond %s }}", l.cond)
+		l.tr.fail(l.pos, "unsupported conditional node %s", l.condType)
 	}
 
 	for _, n := range l.Nodes {
@@ -463,7 +467,7 @@ func (t *codeNode) WriteIn(b io.Writer) {
 	case itemMixinBlock:
 		fmt.Fprint(b, code__mix_block)
 	default:
-		fmt.Fprintf(b, "{{ Error Code %s }}", t.Code)
+		t.tr.fail(t.pos, "unsupported code node %s", t.codeType)
 	}
 }
 
@@ -503,6 +507,9 @@ func (bn *blockNode) WriteIn(b io.Writer) {
 	)
 	if ok_pre {
 		out_pre.WriteIn(b)
+	}
+	if out_blk == nil {
+		bn.tr.fail(bn.pos, "block %q has no definition", bn.Name)
 	}
 	out_blk.WriteIn(b)
 
