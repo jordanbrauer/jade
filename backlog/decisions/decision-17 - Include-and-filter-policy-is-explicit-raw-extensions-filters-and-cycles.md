@@ -2,7 +2,7 @@
 id: decision-17
 title: 'Include and filter policy is explicit: raw extensions, filters, and cycles'
 date: '2026-12-08T22:57:00Z'
-status: proposed
+status: accepted
 ---
 
 ## Context
@@ -14,15 +14,19 @@ upstream behaviour.
 
 ## Decision
 
-Include and filter policy is explicit: relative includes resolve through the
-caller-supplied `fs.FS`; `.pug`/`.jade` includes are parsed and composed; raw
-extensions are copied as text; filters are limited to a documented set; missing
-includes and cycles are errors. The `:go` codegen filter is not supported.
+Include and filter policy is explicit. Relative includes resolve through the
+caller-supplied `fs.FS`; extensionless paths prefer `.pug` then `.jade`;
+`.pug`/`.jade` includes are parsed and composed; `.js`, `.css`, `.tpl`, and
+`.md` includes are copied verbatim as text; missing includes and cycles are
+errors. Filters are not supported in v1: `:go` is retired with codegen, and
+other filters including `:markdown` fail with a source-located diagnostic.
 
 ## Consequences
 
-- Tests cover relative paths, raw files, missing includes, cycles and filters.
+- Tests cover relative paths, raw files, missing includes, cycles and filter
+  rejection.
 - Unsupported filters fail with source-located diagnostics.
-- The exact filter set and raw-extension list remain open.
-- This record is proposed; the support matrix and TASK-4 should reflect the
-  settled policy before implementation.
+- The raw-extension list is settled at `.js`, `.css`, `.tpl`, and `.md`; no
+  filters ship in v1.
+- Accepted 2026-12-11. TASK-5 and TASK-4 are unblocked; `:markdown` is deferred
+  to a later decision or task.

@@ -4,7 +4,7 @@ title: Add the optional B Go-expression dialect
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
-updated_date: '2026-12-08T23:03:00Z'
+updated_date: '2026-12-11T20:15:00Z'
 labels:
   - compiler
   - expressions
@@ -35,4 +35,6 @@ After dialect A is correct, add an Amber-style Go-expression front end that tran
 
 <!-- SECTION:NOTES:BEGIN -->
 Blocked until decision-16 (B expression subset) moves from proposed to accepted.
+
+Groom 2026-12-11: decision-16 accepted with bracket access translated via index/slice helpers; task unblocked.
 <!-- SECTION:NOTES:END -->

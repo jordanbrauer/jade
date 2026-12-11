@@ -4,7 +4,7 @@ title: Publish the compiler API and hex integration contract
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
-updated_date: '2026-12-08T23:12:00Z'
+updated_date: '2026-12-11T20:15:00Z'
 labels:
   - docs
   - api
@@ -33,3 +33,9 @@ Hex needs a stable, compiler-only surface: Preprocess compatibility, an FS-aware
 - [ ] #3 The integration doc names what hex/view owns and what the compiler does not.
 - [ ] #4 Hex-side adoption tasks are linked by reference, not duplicated.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Groom 2026-12-11: decision-15 accepted; task unblocked.
+<!-- SECTION:NOTES:END -->

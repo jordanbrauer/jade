@@ -2,7 +2,7 @@
 id: decision-15
 title: Preserve HTMX, Alpine, and Tailwind attributes and values verbatim
 date: '2026-12-08T22:57:00Z'
-status: proposed
+status: accepted
 ---
 
 ## Context
@@ -22,5 +22,5 @@ JavaScript is never evaluated or rewritten server-side.
 
 - A fixture covering the required attribute forms is part of the test suite.
 - Attribute lexing must handle quoted values containing punctuation.
-- This record is proposed; PLAN D15 records the same direction as accepted
-  planning guidance. Its status should be reconciled before TASK-6 starts.
+- Accepted 2026-12-11. PLAN D15, README, TASK-6 and TASK-9 now agree;
+  TASK-6 and TASK-9 are unblocked.

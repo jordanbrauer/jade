@@ -4,7 +4,7 @@ title: Preserve HTMX, Alpine, and Tailwind attributes and values
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
-updated_date: '2026-12-08T23:03:00Z'
+updated_date: '2026-12-11T20:15:00Z'
 labels:
   - compiler
   - frontend
@@ -35,4 +35,6 @@ The default hex stack relies on HTMX, Alpine, and Tailwind attribute syntax. The
 
 <!-- SECTION:NOTES:BEGIN -->
 Blocked until decision-15 (attribute preservation) moves from proposed to accepted; PLAN D15 records the same direction.
+
+Groom 2026-12-11: decision-15 accepted; task unblocked.
 <!-- SECTION:NOTES:END -->

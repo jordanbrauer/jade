@@ -4,7 +4,7 @@ title: Inventory the Pug 3 subset and close the supported gaps
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:41:00Z'
-updated_date: '2026-12-08T23:03:00Z'
+updated_date: '2026-12-11T20:15:00Z'
 labels:
   - compiler
   - docs
@@ -37,4 +37,6 @@ PLAN.md defines an honest Pug 3 subset. Turn that matrix into executable coverag
 
 <!-- SECTION:NOTES:BEGIN -->
 Decision-14 (explicit unescaped output) and decision-17 (include/filter policy, proposed) are not yet fully represented in these ACs; grooming candidates.
+
+Groom 2026-12-11: decision-17 accepted (no filters; raw .js/.css/.tpl/.md). decision-14's unescaped-output/trusted-value AC coverage remains open.
 <!-- SECTION:NOTES:END -->

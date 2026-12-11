@@ -24,9 +24,9 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | decision-12 | `.pug` canonical; `.jade` compatibility alias | accepted | §1 (new) | TASK-2, TASK-5, docs |
 | decision-13 | Source diagnostics; map template errors back to Pug | accepted | D6/§5.5 (new) | TASK-7 (coverage gap) |
 | decision-14 | Explicit unescaped-output escape hatch | accepted | D3/§4.3 (new) | TASK-4 (coverage gap) |
-| decision-15 | Preserve HTMX/Alpine/Tailwind attributes verbatim | **proposed** | D15 says accepted direction | TASK-6 (gated), TASK-9 (gated) |
-| decision-16 | B is explicit Go-expression subset; A default | **proposed** | D2/D13 | TASK-8 (gated) |
-| decision-17 | Include/filter policy: raw extensions, filters, cycles | **proposed** | §5.4 (new) | TASK-4 (gated), TASK-5 (gated) |
+| decision-15 | Preserve HTMX/Alpine/Tailwind attributes verbatim | accepted | D15 | TASK-6, TASK-9 |
+| decision-16 | B is explicit Go-expression subset; A default | accepted | D2/D13 | TASK-8 |
+| decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5 |
 
 ## Open decisions for grooming
 
@@ -35,17 +35,11 @@ These are the current non-accepted records:
 1. **decision-8** — Lua staging and whether any fork-side work is needed.
 2. **decision-9** — fork/diverge and upstream cherry-pick policy.
 3. **decision-10** — trusted templates and third-party theme/sandbox posture.
-4. **decision-15** — attribute preservation. PLAN D15 already records the
-   direction as accepted; the fork record is still proposed and TASK-6 and
-   TASK-9 are therefore gated.
-5. **decision-16** — B dialect scope, exact expression subset, helper map.
-6. **decision-17** — include/filter policy, filter set, raw extension set;
-   TASK-4 and TASK-5 are gated.
+
+No fork compiler task is currently gated by a proposed decision.
 
 ## Known reconciliation items
 
-- **Status mismatch:** PLAN D15 says accepted; fork decision-15 says proposed.
-  Do not silently change either. Grooming must choose the status.
 - **Accepted decisions lacking task coverage:** decision-13's runtime
   generated-template error mapping is not covered by TASK-7's current ACs;
   decision-14's unescaped-output/trusted-value path is not explicit in TASK-4.
@@ -55,12 +49,11 @@ These are the current non-accepted records:
   upstream `.jade` fixtures remain compatibility coverage.
 - **Numbering:** PLAN D-rows stop at D17; fork decisions now also run to 17.
   This map is the authoritative cross-reference until the owner renumbers.
-- **Decision bodies:** the records now contain Context/Decision/Consequences;
+- **Decision bodies:** the records contain Context/Decision/Consequences;
   proposed records explicitly list open questions, not settled choices.
-- **Task gating:** TASK-4, TASK-5, TASK-6, TASK-8 and TASK-9 reference
-  proposed decisions and should not be picked up until those decisions are
-  accepted (the ship/drive skills enforce this by task reference).
-- **Reference alignment:** TASK-2 now references decision-12; TASK-5
-  references decisions 3, 11, 12 and 17; TASK-9 references decisions 3, 11, 13
-  and 15. Keep task refs as the gating source of truth and update this map
-  from them.
+- **Task gating:** no fork task references a proposed decision after the
+  2026-12-11 grooming. decision-8/9/10 remain proposed but have no task
+  dependency. TASK-4's decision-14 AC coverage gap remains a grooming item.
+- **Reference alignment:** TASK-2 references decision-12; TASK-5 references
+  decisions 3, 11, 12 and 17; TASK-9 references decisions 3, 11, 13 and 15.
+  Keep task refs as the gating source of truth and update this map from them.

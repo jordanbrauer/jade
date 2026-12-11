@@ -92,17 +92,16 @@ The canonical hex-side planning map is
 | D10 | **Lua is staged:** Lua-backed funcs first, Lua expressions later, a Lua render engine only if needed. No commitment beyond L1 yet. | Proposed |
 | D11 | **Fork and diverge from upstream** after the emitter rewrite; upstream fixes are best-effort cherry-picks, not a merge obligation. | Proposed |
 | D12 | **Templates are trusted app code.** Third-party themes loaded as executable Lua would be untrusted and blocked on sandboxing (hex decision-6). | Proposed |
-| D13 | **A then B.** Once the A compiler is correct, add an Amber-style Go-expression translator (B) as an optional expression dialect: bare identifiers, operators, comparisons, boolean logic, and a simple ternary translated to template funcs. | Planned |
+| D13 | **A then B.** Once the A compiler is correct, add an Amber-style Go-expression translator (B) as an optional expression dialect: bare identifiers, operators, comparisons, boolean logic, and a simple ternary translated to template funcs. | Accepted (fork decision-16) |
 | D14 | **Amber is the reference, not a dependency.** Borrow the expression-translator pattern, `each`/range emission, and inheritance/inlining model; do not adopt Amber's syntax, old parser, or global `FuncMap`. | Accepted |
-| D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted planning direction; fork decision-15 proposed (grooming) |
+| D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted (fork decision-15) |
 | D16 | **Lua/Teal/Fennel data files can sit next to templates.** A `data.lua`/`data.tl`/`data.fnl` executes at load time and its globals bind into the template: functions become template funcs, variables become template data, Algernon-style. Caching and state pooling are later performance work. | Proposed |
 | D17 | **This repo is the compiler, not the view engine.** It owns Pug syntax, AST, scope/binding, expression translation, and emission to `html/template` source. `hex/view` owns template sets, funcs, data, Lua/Teal/Fennel binding, caching, reload, and integration. | Accepted |
 
 > **Decision numbering:** PLAN D-rows and fork Backlog decision IDs are
 > independent namespaces. Fork decisions 11–17 are not PLAN D11–D17. See
 > [`docs/decision-map.md`](docs/decision-map.md) for the mapping, statuses and
-> grooming questions. D15's planning direction and fork decision-15's proposed
-> status are a known reconciliation item, not a settled status change.
+> grooming questions. Fork decisions 15–17 are accepted.
 
 ---
 
@@ -299,9 +298,9 @@ front end that translates to template funcs, following Amber's pattern:
   `+ - * / %`, `== != < <= > >=`, `&& || !`, unary `+ -`, and parentheses.
 - A simple ternary `cond ? a : b` maps to a `ternary` helper (a small addition
   beyond Amber).
-- Selectors and calls work. Index/slice access may be supported through
-  `index`/`slice` helpers, or rejected with an explicit diagnostic; it must
-  not silently produce wrong output.
+- Selectors and calls work. Bracket access (`items[0]`, `user["name"]`) is
+  translated through `index`/`slice` helpers; it must not silently produce
+  wrong output.
 - No arbitrary statements, closures, JavaScript truthiness/coercion, or
   `while`. Arithmetic and comparison follow Go semantics, not JS semantics.
 - B is an explicit dialect option, not a silent reinterpretation of A: in A
@@ -333,19 +332,20 @@ front end that translates to template funcs, following Amber's pattern:
 | `case expr` / `when` / `default` | yes for equality | compiled to an `if`/`else if` chain; no fallthrough |
 | mixins with args | yes | inline expansion with scoped `$param := arg` |
 | mixin blocks | yes, non-recursive | inline expansion; recursion needs a later design |
-| includes | yes | compile-time inlining; Jade/Pug parsed, text/CSS/JS copied raw |
+| includes | yes | compile-time inlining; `.pug`/`.jade` parsed; `.js`, `.css`, `.tpl`, `.md` copied verbatim |
 | `extends` / `block` / `append` / `prepend` | yes | compile-time block composition |
 | comments `//` / `//-` | yes | buffered vs omitted |
 | raw HTML lines | yes | pass-through |
 | `script.` / `style.` blocks | yes | raw client JS/CSS; interpolation uses the html/template context |
-| filters (`:markdown`, etc.) | limited | `:go` goes away with codegen; markdown and custom filters are later work |
+| filters (`:markdown`, etc.) | no | no filters in v1; `:go` retired with codegen, other filters diagnosed; `:markdown` deferred |
 | JS object/array literals in expressions | no | pass Go data or use funcs |
 | JS `+ - * / %`, `!`, `?:` | no | use Go template funcs or precompute |
 | `while`, `for`, closures, assignments in `-` blocks | no | out of scope for A |
 
 This matrix describes **A**. B relaxes the expression rows: arithmetic,
-comparisons, boolean operators, and a simple ternary become available through
-translation. B does not add `while`, arbitrary statements, or JS semantics.
+comparisons, boolean operators, a simple ternary, and bracket access via
+`index`/`slice` helpers become available through translation. B does not add
+`while`, arbitrary statements, or JS semantics.
 
 ### 4.5 Semantics that need explicit documentation
 
@@ -484,7 +484,7 @@ Include resolution rules:
 
 - Relative to the including template's path.
 - `.jade`/`.pug` are parsed and inlined.
-- `.css`, `.js`, `.txt`, etc. are copied as raw text.
+- `.css`, `.js`, `.tpl`, and `.md` are copied as raw text.
 - Missing includes and include cycles are startup errors.
 - Theme overlays are resolved by the FS the caller passes; the compiler does
   not invent a second overlay order.
@@ -865,47 +865,37 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 ## 10. Open questions
 
-1. **Expression trust:** do we support `!{}`/`!=` in v1 via `template.HTML`
-   only, or reject unescaped output entirely until a `safeHTML` helper exists?
+1. **Trusted-value helper:** what is the exact API for `!{}`/`!=` — a
+   `template.HTML` value, a documented `safeHTML` helper, or both?
 2. **`-` escape hatch:** is a single-line raw Go template action
    (`- $x := .User`) acceptable, or should all `-` code be rejected?
 3. **Mixins:** inline expansion only, or `define`/`template` with a `dict`
    helper for recursive mixins and blocks?
 4. **`case`:** equality-only compilation, or a `switch` helper with typed
    comparison?
-5. **Includes:** which extensions are raw-copied vs parsed, and do we support
-   a server-side `:markdown` filter?
-6. **FS API:** keep `Preprocess(name, source)` as the only hex seam, or add an
+5. **FS API:** keep `Preprocess(name, source)` as the only hex seam, or add an
    FS-aware constructor/`Loader` option to `hex/view`?
-7. **Theme overlays:** how do includes across overlaid theme layers resolve,
+6. **Theme overlays:** how do includes across overlaid theme layers resolve,
    and what is the documented precedence when a base and brand layer both
    provide a file?
-8. **Naming:** keep `jade`/`.jade`/`.pug`, or introduce a `pug` package/alias?
-9. **Upstream:** do we accept best-effort cherry-picks, or freeze at
+7. **Upstream:** do we accept best-effort cherry-picks, or freeze at
    `2a11849` and track everything ourselves?
-10. **Default theme:** does TASK-61 convert docs/wiki, examples/wiki, or both,
-    and does decision-9's “default stays html/template” clause get superseded
-    or merely amended?
-11. **Lua dialect (L2/L3):** property access, truthiness, table/array mapping,
-    error locations, and whether authors write Lua or a Pug-like Lua subset.
-12. **Third-party themes:** if templates become Lua programs, are external
+8. **Default theme:** does TASK-61 convert docs/wiki, examples/wiki, or both,
+   and does decision-9's “default stays html/template” clause get superseded
+   or merely amended?
+9. **Lua dialect (L2/L3):** property access, truthiness, table/array mapping,
+   error locations, and whether authors write Lua or a Pug-like Lua subset.
+10. **Third-party themes:** if templates become Lua programs, are external
     themes in scope? If so, sandboxing (decision-6/TASK-86) becomes a
     prerequisite.
-13. **B dialect:** do B-mode expressions use bare identifiers
-    (`Title`, `Count > 1`) like Amber, or `.`-prefixed expressions with only
-    operator translation? Is the dialect per-file, per-extension, or a
-    compiler option?
-14. **B coverage:** do we support index/slice (`items[0]`, `user["name"]`)
-    via `index`/`slice` helpers, or reject them? Do we support ternary and
-    method calls? What is the exact helper-func contract?
-15. **Frontend edge cases:** which real HTMX/Alpine/Tailwind attribute/value
+11. **Frontend edge cases:** which real HTMX/Alpine/Tailwind attribute/value
     forms must the lexer accept before hex adoption is allowed? The fixture
     in §4.6 is the minimum.
-16. **Data-file lookup:** how sibling, parent, and root data files combine,
+12. **Data-file lookup:** how sibling, parent, and root data files combine,
     and how theme overlays merge their globals.
-17. **Data vs handler data:** how data-file variables merge with the view
+13. **Data vs handler data:** how data-file variables merge with the view
     model supplied by the handler, and which side wins on collision.
-18. **Teal/Fennel selection:** one data file per directory, or a defined
+14. **Teal/Fennel selection:** one data file per directory, or a defined
     precedence when more than one exists.
 
 ---

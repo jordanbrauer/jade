@@ -4,7 +4,7 @@ title: Add an FS-aware compiler for includes and extends
 status: To Do
 assignee: []
 created_date: '2026-12-08T22:42:00Z'
-updated_date: '2026-12-08T23:12:00Z'
+updated_date: '2026-12-11T20:15:00Z'
 labels:
   - compiler
   - fs
@@ -39,4 +39,6 @@ The current Preprocess(name, source) adapter cannot resolve sibling includes or 
 
 <!-- SECTION:NOTES:BEGIN -->
 Canonical extension is .pug; .jade is a compatibility alias (decision-12). decision-11 removes any page/include marker requirement.
+
+Groom 2026-12-11: decision-17 accepted; task unblocked.
 <!-- SECTION:NOTES:END -->
