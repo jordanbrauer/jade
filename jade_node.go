@@ -644,8 +644,17 @@ func (l *mixinNode) CopyMixin() *mixinNode {
 		return l
 	}
 	n := l.tr.newMixin(l.pos)
+	// Copy the attribute slices: a mixin use nested inside another mixin is
+	// copied when the outer mixin is expanded, and losing its arguments would
+	// silently drop the inner declaration and mis-bind its parameter.
+	n.AttrName = append([]string(nil), l.AttrName...)
+	n.AttrCode = append([]string(nil), l.AttrCode...)
+	n.AttrRest = append([]string(nil), l.AttrRest...)
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
+	}
+	for _, elem := range l.block {
+		n.appendToBlock(elem.Copy())
 	}
 	return n
 }

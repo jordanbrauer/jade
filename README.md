@@ -132,6 +132,25 @@ go test ./...
 
 CI runs the same checks on pushes and pull requests.
 
+### Executable fixture suite
+
+The Pug fixtures under `testdata/v1`, `testdata/v2` and `testdata/each` are
+compiled to `html/template` source, parsed, executed with fixture data, and
+compared with the neighbouring `.html` golden. Partials are exercised through
+the include/extends fixture that uses them. Run the suite with one command:
+
+```bash
+go test -run Fixtures ./...
+```
+
+`testdata/unsupported` holds constructs outside dialect A; those tests assert a
+real compiler diagnostic instead of allowing silently wrong output. After an
+intentional output change, rewrite the upstream goldens with:
+
+```bash
+go test -run TestUpstreamFixtures -update .
+```
+
 ## Provenance and license
 
 This repository is a fork of Joker/jade at `2a11849` (2023), which is MIT

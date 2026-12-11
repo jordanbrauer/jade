@@ -1,0 +1,27 @@
+ul
+  each val in .Ints
+    li= val
+
+
+ul
+  each val, index in .Strings
+    li= printf "%d: %s" index val
+
+
+ul
+  each val, index in .Map
+    li= printf "%d: %s" index val
+
+
+ul
+  each group in .Groups
+    li
+      each val in group
+        span= val
+
+
+ul
+  each val in .Empty
+    li= val
+  else
+    li There are no values

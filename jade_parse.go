@@ -2,7 +2,6 @@ package jade
 
 import (
 	"io/ioutil"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -58,14 +57,20 @@ func (t *tree) hub(token item) (n node) {
 			return t.parseTag(token)
 		case itemText, itemComment, itemHTMLTag:
 			return t.newText(token.pos, []byte(token.val), token.typ)
-		case itemCode, itemCodeBuffered, itemCodeUnescaped, itemMixinBlock:
+		case itemCode:
+			t.errorfAt(token.line, "unbuffered code is not supported yet; use a data field or a template function")
+		case itemCodeBuffered, itemCodeUnescaped:
 			return t.newCode(token.pos, token.val, token.typ)
+		case itemMixinBlock:
+			t.errorfAt(token.line, "mixin blocks are not supported yet; inline the content or pass it as an argument")
 		case itemIf, itemUnless:
 			return t.parseIf(token)
-		case itemFor, itemEach, itemWhile:
+		case itemWhile:
+			t.errorfAt(token.line, "while is not supported; use each ... in ... for iteration")
+		case itemFor, itemEach:
 			return t.parseFor(token)
 		case itemCase:
-			return t.parseCase(token)
+			t.errorfAt(token.line, "case is not supported yet; use if/else if")
 		case itemBlock, itemBlockPrepend, itemBlockAppend:
 			return t.parseBlock(token)
 		case itemMixinCall:
@@ -73,6 +78,9 @@ func (t *tree) hub(token item) (n node) {
 		case itemInclude:
 			return t.parseInclude(token)
 		case itemDoctype:
+			if strings.HasPrefix(strings.TrimSpace(token.val), "xml") {
+				t.errorfAt(token.line, "doctype xml is not supported; html/template escapes XML processing instructions")
+			}
 			return t.newDoctype(token.pos, token.val)
 		case itemFilter:
 			return t.parseFilter(token)
@@ -85,16 +93,12 @@ func (t *tree) hub(token item) (n node) {
 }
 
 func (t *tree) parseFilter(tk item) node {
-	var subf, args, text string
 Loop:
 	for {
 		switch token := t.nextNonSpace(); token.typ {
-		case itemFilterSubf:
-			subf = token.val
-		case itemFilterArgs:
-			args = strings.Trim(token.val, " \t\r\n")
-		case itemFilterText:
-			text = strings.Trim(token.val, " \t\r\n")
+		case itemFilterSubf, itemFilterArgs, itemFilterText:
+			// Consume the filter arguments and body. No filter implementation
+			// is wired yet; :go is rejected below and markdown is future work.
 		default:
 			break Loop
 		}
@@ -102,38 +106,11 @@ Loop:
 	t.backup()
 	switch tk.val {
 	case "go":
-		filterGo(subf, args, text)
-	case "markdown", "markdown-it":
-		// TODO: filterMarkdown(subf, args, text)
+		t.errorfAt(tk.line, ":go filter is not supported; Go code generation is retired")
+	default:
+		t.errorfAt(tk.line, "filter :%s is not supported", tk.val)
 	}
 	return t.newList(tk.pos) // for return nothing
-}
-
-func filterGo(subf, args, text string) {
-	switch subf {
-	case "func":
-		goFlt.Name = ""
-		switch args {
-		case "name":
-			goFlt.Name = text
-		case "arg", "args":
-			if goFlt.Args != "" {
-				goFlt.Args += ", " + strings.Trim(text, "()")
-			} else {
-				goFlt.Args = strings.Trim(text, "()")
-			}
-		default:
-			fn := strings.Split(text, "(")
-			if len(fn) == 2 {
-				goFlt.Name = strings.Trim(fn[0], " \t\n)")
-				goFlt.Args = strings.Trim(fn[1], " \t\n)")
-			} else {
-				log.Fatal(":go:func filter error in " + text)
-			}
-		}
-	case "import":
-		goFlt.Import = text
-	}
 }
 
 func (t *tree) parseTag(tk item) node {
@@ -302,27 +279,6 @@ Loop:
 	return cond
 }
 
-func (t *tree) parseCase(tk item) node {
-	var (
-		deep  = tk.depth
-		iCase = t.newCond(tk.pos, tk.val, tk.typ)
-	)
-	for {
-		if token := t.nextNonSpace(); token.depth > deep {
-			switch token.typ {
-			case itemCaseWhen, itemCaseDefault:
-				iCase.append(t.newCode(token.pos, token.val, token.typ))
-			default:
-				iCase.append(t.hub(token))
-			}
-		} else {
-			break
-		}
-	}
-	t.backup()
-	return iCase
-}
-
 func (t *tree) parseMixin(tk item) *mixinNode {
 	var (
 		deep  = tk.depth
@@ -344,6 +300,11 @@ Loop:
 		}
 	}
 	t.backup()
+	for _, name := range mixin.AttrName {
+		if strings.HasPrefix(name, "...") {
+			t.errorfAt(tk.line, "rest mixin parameters are not supported yet; pass a slice")
+		}
+	}
 	return mixin
 }
 
@@ -356,6 +317,13 @@ func (t *tree) parseMixinUse(tk item) node {
 		deep  = tk.depth
 		mixin = tMix.CopyMixin()
 	)
+	// CopyMixin retains a use's arguments so a mixin call nested inside a
+	// mixin body survives expansion. A declaration copy must start empty so
+	// the use-site arguments collected below map onto the declaration names.
+	mixin.AttrName = nil
+	mixin.AttrCode = nil
+	mixin.AttrRest = nil
+	mixin.block = nil
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {

@@ -1,0 +1,92 @@
+a(href=`google.com`) Google
+|
+|
+a(class='button' href='google.com') Google
+|
+|
+a(class='button', href='google.com') Google
+
+
+input(
+  type='checkbox'
+  name='agreement'
+  checked
+)
+
+
+input(data-json=`
+  {
+    "very-long": "piece of ",
+    "data": true
+  }
+`)
+
+
+//- Attribute spread (&attributes) is rejected with a diagnostic; see
+//- testdata/unsupported/attr-spread.pug.
+div(class='div-class')
+
+
+a(href=.Href) Link
+
+
+button(type='button' class=.ButtonClass)
+
+
+div(escaped="<code>")
+div(unescaped!="<code>")
+
+
+input(type='checkbox', checked)
+|
+|
+input(type='checkbox' checked=true)
+|
+|
+input(type='checkbox' checked=false)
+
+
+doctype html
+|
+|
+input(type='checkbox', checked)
+|
+|
+input(type='checkbox' checked=true)
+|
+|
+input(type='checkbox' checked=false)
+
+
+a(style=.Style)
+
+
+a(class=.Classes)
+|
+|
+a.bang(class="classes" class="['bing']")
+
+
+a(class=.ActiveClass href='/') Home
+|
+|
+a(class=.AboutClass href='/about') About
+
+
+a.button
+
+
+.content
+
+
+a#main-link
+
+
+#content
+
+
+div#foo(data-bar="foo")
+
+
+zxc.asd(num=1 class="qwe").zxc
+zxc(num=1.1)

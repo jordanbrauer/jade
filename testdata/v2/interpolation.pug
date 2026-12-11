@@ -1,0 +1,38 @@
+h1= .Title
+p Written with love by #{.Author}
+p This will be safe: #{.Great}
+
+
+p This is #{.Upper}
+
+
+p No escaping for #{`}`}!
+
+
+//- Backslash-escaped interpolation is not supported yet; it fails with a
+//- diagnostic (see testdata/unsupported/interpolation-escape.pug). The nested
+//- string form below produces the literal interpolation text.
+p Interpolation works with #{'#{interpolation}'} too!
+
+
+.quote
+  p Joel: !{.Risky}
+
+
+p.
+  This is a very long and boring paragraph that spans multiple lines.
+  Suddenly there is a #[strong strongly worded phrase] that cannot be
+  #[em ignored].
+p.
+  And here's an example of an interpolated tag with an attribute:
+  #[q(lang="es") ¡Hola Mundo!]
+
+
+p
+  | If I don't write the paragraph with tag interpolation, tags like
+  strong strong
+  | and
+  em em
+  | might produce unexpected results.
+p.
+  If I do, whitespace is #[strong respected] and #[em everybody] is happy.

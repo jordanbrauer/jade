@@ -6,7 +6,6 @@ block scripts
   script(src='/pets.js')
 
 block content
-  h1= title
-  - var pets = []string{"cat", "dog"}
-  each petName in pets
+  h1= .Title
+  each petName in .Pets
     include pet.pug

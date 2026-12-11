@@ -1,0 +1,57 @@
+//- Declaration
+mixin list
+  ul
+    li foo
+    li bar
+    li baz
+//- Use
++list
++list
+
+
+//- Declaration
+mixin pet(name)
+  li.pet= name
+//- Use
+ul
+  +pet('cat')
+  +pet('dog')
+  +pet('pig')
+
+
+//- Declaration
+mixin article(title, summary)
+  .article
+    .article-wrapper
+      h1= title
+      p= summary
+//- Use
++article("Hello world", "No content provided")
++article("Hello world", "This is my amazing article")
+
+
+//- Declaration
+mixin link(href, name)
+  a(class=.Class href=href)= name
+//- Use
++link("/foo", "foo")
++link("/bar", "bar")
+
+
+//- Declaration
+mixin article-title(title="Default Title")
+  .article
+    .article-wrapper
+      h1= title
+//- Use
++article-title()
++article-title("Hello world")
+
+
+//- Declaration
+mixin list-items(id)
+  ul(id=id)
+    li first
+    li second
+//- Use
++list-items("my-list")

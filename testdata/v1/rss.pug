@@ -1,0 +1,19 @@
+//- html/template escapes a literal <?xml ...?> in HTML context, so the XML
+//- declaration comes from trusted fixture data. `doctype xml` is rejected with
+//- a diagnostic; see testdata/unsupported/doctype-xml.pug.
+!= .XMLDecl
+rss(version='2.0')
+  channel
+    title RSS Title
+    description Some description here
+    | <link>http://google.com</link>
+    lastBuildDate Mon, 06 Sep 2010 00:01:00 +0000
+    pubDate Mon, 06 Sep 2009 16:45:00 +0000
+
+    each item in .Items
+      item
+        title= item.Title
+        description= item.Description
+        //- `link` is a void HTML tag in this compiler; emit the RSS link
+        //- element as raw text so it can carry the item URL.
+        | <link>#{item.Link}</link>

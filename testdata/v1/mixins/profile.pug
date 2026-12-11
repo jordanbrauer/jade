@@ -1,0 +1,9 @@
+mixin pets(pets)
+  ul.pets
+    each pet in pets
+      li= pet
+
+mixin profile(user)
+  .user
+    h2= user.Name
+    +pets(user.Pets)

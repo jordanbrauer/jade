@@ -1,0 +1,24 @@
+ul
+  each item in .Items
+    li= item
+
+
+ul.groups
+  each group in .Groups
+    li
+      each item in group
+        span= item
+
+
+p
+  = "This code is <escaped>!"
+
+
+p= .Escaped
+
+
+p
+  != .Unescaped
+
+
+p!= .Unescaped

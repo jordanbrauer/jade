@@ -106,8 +106,15 @@ func (t *tree) peekNonSpace() (token item) {
 
 // errorf formats the error and terminates processing.
 func (t *tree) errorf(format string, args ...interface{}) {
+	t.errorfAt(t.token[0].line, format, args...)
+}
+
+// errorfAt formats the error at the supplied source line and terminates
+// processing. Callers that already hold the offending token use it so a
+// diagnostic does not drift to the next lookahead token.
+func (t *tree) errorfAt(line int, format string, args ...interface{}) {
 	t.Root = nil
-	format = fmt.Sprintf("template:%d: %s", t.token[0].line, format)
+	format = fmt.Sprintf("template:%d: %s", line, format)
 	panic(fmt.Errorf(format, args...))
 }
 

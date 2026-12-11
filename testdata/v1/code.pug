@@ -1,0 +1,11 @@
+h1= .Title
+h2= .Subtitle
+
+ul#users
+  each user, index in .Users
+    //- The loop variables are bound by the compiler; the condition uses a
+    //- Go template helper, not JavaScript equality.
+    if eq user.Kind "ferret"
+      li(class=user.Class data-index=index) #{user.Name} is just a ferret
+    else
+      li(class=user.Class data-index=index) #{user.Name} #{user.Email}

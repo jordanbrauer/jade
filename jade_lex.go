@@ -222,6 +222,13 @@ func text(l *lexer) stateFn {
 	for {
 		switch r := l.next(); {
 		case r == '\\':
+			if sp := l.peek(); sp == '#' || sp == '!' {
+				l.next() // consume the escaped interpolation sigil
+				if l.peek() == '{' {
+					return l.errorf("escaped interpolation (\\%c{...}) is not supported", sp)
+				}
+				l.backup()
+			}
 			l.next()
 			continue
 		case r == '#':
@@ -465,8 +472,7 @@ func lexAfterTag(l *lexer) stateFn {
 		return lexID
 	case r == '&':
 		l.toStopRune(')', false)
-		l.ignore() // TODO: now ignore div(data-bar="foo")&attributes({'data-foo': 'baz'})
-		return lexAfterTag
+		return l.errorf("&attributes is not supported; emit each attribute explicitly")
 	case r == '.':
 		switch l.skipSpaces() {
 		case 0:
