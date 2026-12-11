@@ -1,0 +1,44 @@
+div#expressions
+  h1= Title
+  p#arith= Count + 1
+  p#precedence= 2 + 3 * 4
+  p#parens= (2 + 3) * 4
+  p#sub= Count - 2
+  p#mul= Count * 2
+  p#div= Count / 2
+  p#mod= Count % 3
+  p#neg= -Count
+  p#pos= +Count
+  p#float= Price * 2.0
+  p#strings= Greeting + ", " + User.Name
+  p#compare= Count > 4
+  p#logic= Enabled && !Hidden
+  p#paren-logic= Enabled && (Count > 4 || Hidden)
+  p#ternary= Count > 4 ? "many" : "few"
+  p#paren-ternary= (Count > 4 ? "many" : "few")
+  p#selector= User.Name
+  p#call= Upper(User.Name)
+  p#method= User.Greeting("Hello")
+  p#len= len(Items)
+  p#or= Hidden || Enabled
+  p#interp Hello #{User.Name}!
+  a#link(href=Settings["Home"] title=Upper(User.Name) data-note='Count + 1')= User.Name
+  p#attr-ternary(title=Count > 2 ? "many" : "few") text
+  button#client(@click="count += 1" :class="open ? 'a' : 'b'") Click
+  div#shorthand.alpha.beta
+  div#merged.alpha(class="beta")
+  div#mixed.alpha(class=Greeting)
+  div#exprs(class=Greeting class=User.Name)
+  div#space-expr.foo(class=Greeting + " " + User.Name)
+  a#path(href="C:\Users\jorb" @click="re = /\d+/g") path
+  p#index= Items[0]
+  p#index-field= Users[0].Name
+  p#nested-index= Items[1:3][0]
+  p#map= Settings["Theme"]
+  ul#slice
+    each item in Items[1:3]
+      li= item
+  ul#loop
+    each item, i in Items
+      li(data-i=i)= item
+      li= $item

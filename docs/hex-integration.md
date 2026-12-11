@@ -41,6 +41,15 @@ execute it with fixture data.
 ```go
 func Parse(fname string, text []byte) (string, error)
 func Preprocess(name string, source []byte) (string, error) // equivalent to Parse
+
+// ParseDialect compiles one source string with an explicitly selected
+// expression dialect. Parse is ParseDialect(name, source, DialectA).
+func ParseDialect(name string, source []byte, dialect Dialect) (string, error)
+
+// RuntimeFuncMap returns the dialect B helpers (add, sub, mul, div, mod,
+// neg, pos, ternary) as a fresh template.FuncMap for hex/view to merge with
+// app funcs before parsing emitted B source.
+func RuntimeFuncMap() template.FuncMap
 ```
 
 The package-level `Preprocess` has the shape hex/view expects, so callers
@@ -59,6 +68,9 @@ func New(fsys fs.FS, opts ...Option) *Compiler
 
 // WithDir scopes template names and include resolution to a subtree of fsys.
 func WithDir(dir string) Option
+
+// WithDialect selects DialectA (default) or DialectB. B is never inferred.
+func WithDialect(dialect Dialect) Option
 
 // Compile compiles one template, resolving includes/extends through fsys.
 func (c *Compiler) Compile(name string, source []byte) (string, error)
@@ -88,9 +100,22 @@ Requirements:
 - `New` replaces the old upstream `New(name string) *tree` constructor, which
   was never a documented API. `Parse` remains the standalone entry point.
 - The optional B dialect is selected explicitly; A-mode output is unchanged
-  when B is off.
+  when B is off. `DialectA` is the zero value and the only dialect the
+  package-level `Parse`/`Preprocess` use; `New` without `WithDialect` uses A.
 - B runtime helpers are exposed through a documented `RuntimeFuncMap` that
-  hex/view can merge with app funcs.
+  hex/view can merge with app funcs. B also emits the `html/template` built-ins
+  `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`, `index`, `slice` and
+  `len`, so hex does not register those.
+- B source is a documented Go-expression subset, not JavaScript: bare
+  identifiers are data fields, `$name` is a template variable, operators
+  translate to helpers, bracket access translates to `index`/`slice`, and
+  closures, statements and other unsupported expressions are source-located
+  diagnostics. The full table is in
+  [`dialect-b.md`](dialect-b.md).
+- Hex merges maps in caller order:
+  `template.New(name).Funcs(jade.RuntimeFuncMap()).Funcs(appFuncs)`. An app func
+  may override a helper name deliberately; the compiler does not mutate a
+  shared map.
 
 ## Frontend attribute preservation (decision-15)
 

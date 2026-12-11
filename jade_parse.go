@@ -326,6 +326,12 @@ func (t *tree) parseMixinUse(tk item) node {
 		deep  = tk.depth
 		mixin = tMix.CopyMixin()
 	)
+	// The copy's body keeps the declaration's tree for diagnostics inside the
+	// body, but the use-site argument list and its position belong to the
+	// calling template. Without this an argument error in an included mixin use
+	// would be reported against the declaration's file and line.
+	mixin.tr = t
+	mixin.pos = tk.pos
 	// CopyMixin retains a use's arguments so a mixin call nested inside a
 	// mixin body survives expansion. A declaration copy must start empty so
 	// the use-site arguments collected below map onto the declaration names.
@@ -442,6 +448,7 @@ func (t *tree) parseSubFile(tk item) *listNode {
 	incTree.block = t.block
 	incTree.mixin = t.mixin
 	incTree.fsys = t.fsys
+	incTree.dialect = t.dialect
 	incTree.stack = append(append([]string(nil), t.stack...), resolved)
 
 	if _, err := incTree.Parse(bb); err != nil {

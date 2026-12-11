@@ -1,0 +1,19 @@
+mixin badge(label)
+  span.badge= label
+
+div#control
+  if Count > 2 && Enabled
+    p#branch many
+  else if Count == 2
+    p#branch two
+  else
+    p#branch few
+  unless Hidden
+    p#visible visible
+  ul#each
+    each item in Items
+      if item == "alpha"
+        li.first first
+      else
+        li.other= item
+  +badge(Upper(Title))

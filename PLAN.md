@@ -285,11 +285,11 @@ html(lang="en")
     `default`, `contains`, `hasPrefix`, `hasSuffix`
 - No JS operators. The parser does not try to interpret JavaScript.
 
-#### B (planned): Amber-style Go-expression translator
+#### B (optional, implemented in TASK-8): Amber-style Go-expression translator
 
-After A is correct, B becomes an optional expression dialect layered on the
-same emitter. It is **not Lua and not JavaScript**. It is a Go-expression
-front end that translates to template funcs, following Amber's pattern:
+B is an optional expression dialect layered on the same emitter. It is **not
+Lua and not JavaScript**. It is a Go-expression front end that translates to
+template funcs, following Amber's pattern:
 
 - Bare identifiers map to the data root (`Title` → `.Title`) or to a scoped
   variable when one is declared.
@@ -305,6 +305,11 @@ front end that translates to template funcs, following Amber's pattern:
   `while`. Arithmetic and comparison follow Go semantics, not JS semantics.
 - B is an explicit dialect option, not a silent reinterpretation of A: in A
   mode `Title` is a function name; in B mode it is `.Title`.
+- Selection is `jade.ParseDialect(..., jade.DialectB)` or
+  `jade.New(fsys, jade.WithDialect(jade.DialectB))`. A is the zero value and
+  the default everywhere. The helper surface is `jade.RuntimeFuncMap()`
+  (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), and the full
+  boundary is documented in [`docs/dialect-b.md`](docs/dialect-b.md).
 
 ### 4.4 v1 support matrix
 
@@ -617,10 +622,10 @@ through `hex/view`, and unsupported constructs produce actionable errors.
 **Done when:** hex builds and tests green with the fork; the theme fixture
 round-trips; no default theme is converted without a passing loop test.
 
-### Phase 3 — B: Amber-style expression translator (planned)
+### Phase 3 — B: Amber-style expression translator (TASK-8, implemented)
 
-After A is correct, add B as an optional expression dialect. This is the layer
-that makes templates feel Pug-like without JavaScript.
+B is an optional expression dialect that makes templates feel Pug-like without
+JavaScript. It landed in TASK-8 with the boundaries below.
 
 - Add a Go-expression parser/translator in the fork, using
   `go/parser.ParseExpr` as Amber does.
@@ -940,6 +945,8 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 - [`docs/decision-map.md`](docs/decision-map.md) — fork decision IDs, PLAN
   mapping, statuses and grooming questions.
+- [`docs/dialect-b.md`](docs/dialect-b.md) — dialect B selection, translation
+  table, `RuntimeFuncMap`, Go semantics and unsupported expressions.
 - `README.md` — fork scope, status, usage, and non-goals.
 - `config.go`, `jade_node.go`, `jade_parse.go`, `jade_lex.go` — current
   emitter/parser/lexer.

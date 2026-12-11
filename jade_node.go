@@ -18,8 +18,13 @@ type tagNode struct {
 	AttrName []string
 	AttrCode []string
 	AttrUesc []bool
-	TagName  string
-	tagType  itemType
+	// AttrFrags keeps the unmerged fragments of each attribute. The parser
+	// merges repeated attributes into AttrCode; dialect B translates each
+	// fragment separately so a string containing ` " " ` is not mistaken for
+	// a merge boundary.
+	AttrFrags [][]string
+	TagName   string
+	tagType   itemType
 }
 
 func (t *tree) newTag(pos pos, name string, tagType itemType) *tagNode {
@@ -39,6 +44,7 @@ func (l *tagNode) attr(a, b string, c bool) {
 		// add to existing attribute
 		if v == a {
 			l.AttrCode[k] = fmt.Sprintf(tag__arg_add, l.AttrCode[k], b)
+			l.AttrFrags[k] = append(l.AttrFrags[k], b)
 			return
 		}
 	}
@@ -46,6 +52,7 @@ func (l *tagNode) attr(a, b string, c bool) {
 	l.AttrName = append(l.AttrName, a)
 	l.AttrCode = append(l.AttrCode, b)
 	l.AttrUesc = append(l.AttrUesc, c)
+	l.AttrFrags = append(l.AttrFrags, []string{b})
 }
 
 func (l *tagNode) ifAttrArgBollean() {
@@ -56,6 +63,7 @@ func (l *tagNode) ifAttrArgBollean() {
 			l.AttrName = append(l.AttrName[:k], l.AttrName[k+1:]...)
 			l.AttrCode = append(l.AttrCode[:k], l.AttrCode[k+1:]...)
 			l.AttrUesc = append(l.AttrUesc[:k], l.AttrUesc[k+1:]...)
+			l.AttrFrags = append(l.AttrFrags[:k], l.AttrFrags[k+1:]...)
 		}
 	}
 }
@@ -237,7 +245,7 @@ func ifAttrArgString(a string, unesc bool) (string, bool) {
 	return html.EscapeString(val), true
 }
 
-func ternary(a string) (string, bool) {
+func ternaryExpr(a string) (string, bool) {
 	var (
 		re    = regexp.MustCompile(`^(.+)\?(.+):(.+)$`)
 		match = re.FindStringSubmatch(a)
@@ -278,10 +286,21 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				}
 			}
 
-			attrStr := filterString(l.AttrCode[k])
+			attrStr := l.AttrCode[k]
+			if l.tr.dialect != DialectB {
+				attrStr = filterString(attrStr)
+			}
 
 			if arg, ok := ifAttrArgString(attrStr, l.AttrUesc[k]); ok {
 				fmt.Fprintf(attr, tag__arg_str, name, arg)
+				continue
+			}
+
+			// Dialect B has already translated the expression and must not be
+			// run through filterString: its Go string/number literals and
+			// function calls are not JavaScript concatenation or interpolation.
+			if l.tr.dialect == DialectB {
+				fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
 				continue
 			}
 
@@ -297,7 +316,7 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				}
 				continue
 			}
-			arg, ok := ternary(attrStr)
+			arg, ok := ternaryExpr(attrStr)
 			if !ok {
 				l.tr.fail(l.pos, "attribute %q: cannot emit expression %q", name, attrStr)
 			}
@@ -333,6 +352,10 @@ func (l *tagNode) CopyTag() *tagNode {
 	n.AttrCode = append([]string(nil), l.AttrCode...)
 	n.AttrName = append([]string(nil), l.AttrName...)
 	n.AttrUesc = append([]bool(nil), l.AttrUesc...)
+	n.AttrFrags = make([][]string, len(l.AttrFrags))
+	for i := range l.AttrFrags {
+		n.AttrFrags[i] = append([]string(nil), l.AttrFrags[i]...)
+	}
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
 	}
@@ -475,6 +498,10 @@ func (t *codeNode) String() string {
 func (t *codeNode) WriteIn(b io.Writer) {
 	switch t.codeType {
 	case itemCodeBuffered:
+		if t.tr.dialect == DialectB {
+			fmt.Fprintf(b, code__buffered, string(t.Code))
+			return
+		}
 		if !golang_mode {
 			fmt.Fprintf(b, code__buffered, filterString(string(t.Code)))
 			return
@@ -485,6 +512,10 @@ func (t *codeNode) WriteIn(b io.Writer) {
 			fmt.Fprintf(b, code__buffered, t.pos, filterString(string(t.Code)))
 		}
 	case itemCodeUnescaped:
+		if t.tr.dialect == DialectB {
+			fmt.Fprintf(b, code__unescaped, string(t.Code))
+			return
+		}
 		if !golang_mode {
 			fmt.Fprintf(b, code__unescaped, filterString(string(t.Code)))
 			return
@@ -495,11 +526,19 @@ func (t *codeNode) WriteIn(b io.Writer) {
 	case itemElse:
 		fmt.Fprint(b, code__else)
 	case itemElseIf:
-		fmt.Fprintf(b, code__else_if, filterString(string(t.Code)))
+		code := string(t.Code)
+		if t.tr.dialect != DialectB {
+			code = filterString(code)
+		}
+		fmt.Fprintf(b, code__else_if, code)
 	case itemForElse:
 		fmt.Fprint(b, code__for_else)
 	case itemCaseWhen:
-		fmt.Fprintf(b, code__case_when, filterString(string(t.Code)))
+		code := string(t.Code)
+		if t.tr.dialect != DialectB {
+			code = filterString(code)
+		}
+		fmt.Fprintf(b, code__case_when, code)
 	case itemCaseDefault:
 		fmt.Fprint(b, code__case_def)
 	case itemMixinBlock:
@@ -662,7 +701,11 @@ func (l *mixinNode) WriteIn(b io.Writer) {
 			l.AttrName = l.AttrName[:an-1]
 		}
 		for k, name := range l.AttrName {
-			fmt.Fprintf(attr, mixin__var, name, filterString(l.AttrCode[k]))
+			code := l.AttrCode[k]
+			if l.tr.dialect != DialectB {
+				code = filterString(code)
+			}
+			fmt.Fprintf(attr, mixin__var, name, code)
 		}
 		fmt.Fprint(attr, mixin__var_end)
 	}

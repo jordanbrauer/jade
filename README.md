@@ -1,7 +1,9 @@
 # jade — Pug-shaped templates for Go
 
-**Status:** early fork; Phase 0 (repository hygiene) is complete. Compiler work
-is next. Not yet production-ready and not yet tagged for hex adoption.
+**Status:** early fork. Fork hygiene, the scope/binding pass, the executable
+fixture harness, source-located diagnostics, the FS-aware compiler, frontend
+attribute preservation and the optional B dialect are implemented. Not yet
+production-ready and not yet tagged for hex adoption.
 
 `jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
 that compiles a documented **Pug-shaped** template syntax to Go
@@ -22,7 +24,9 @@ Pug-shaped source  ->  html/template source  ->  HTML
 - Pug-shaped syntax with Go template expressions in the base dialect (A).
 - Canonical extension `.pug`; `.jade` remains a compatibility alias
   (decision-12).
-- An optional, explicitly selected Go-expression translator (B) is planned.
+- An optional, explicitly selected Go-expression translator (B): arithmetic,
+  comparisons, boolean logic, selectors, calls, a simple ternary, and
+  index/slice through helpers, with Go semantics.
 - A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
   caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
@@ -120,6 +124,33 @@ marker, so the caller decides which compiled template to render (decision-11).
 The package-level `jade.Preprocess(name, source)` and `jade.Parse` keep working
 without a compiler; relative includes then read through the OS filesystem.
 
+### Dialect B (optional Go expressions)
+
+Dialect A remains the default. Dialect B is a documented Go-expression subset
+for authors who prefer `Title`, `Count + 1` and `Count > 2 ? "many" : "few"`
+to template actions. It is never inferred; select it explicitly:
+
+```go
+// FS-aware compiler.
+compiler := jade.New(viewsFS, jade.WithDialect(jade.DialectB))
+compiled, err := compiler.Compile("pages/home.pug", source)
+
+// Or compile one source string without a compiler.
+compiled, err = jade.ParseDialect("pages/home.pug", source, jade.DialectB)
+
+// B source needs the documented runtime helpers plus your app funcs.
+tmpl := template.New("page").Funcs(jade.RuntimeFuncMap()).Funcs(appFuncs)
+tmpl, err = tmpl.Parse(compiled)
+```
+
+Bare identifiers resolve to the data root (`Title` -> `.Title`), `$name` stays
+a template variable, loop and mixin names bind to `$` variables, and bracket
+access becomes `index`/`slice`. Arithmetic uses Go types: there is no
+JavaScript coercion, closures, statements or `while`, and unsupported
+expressions are source-located diagnostics. See
+[`docs/dialect-b.md`](docs/dialect-b.md) for the full subset and
+`RuntimeFuncMap` contract. Dialect A output is unchanged when B is off.
+
 ### Diagnostics
 
 A compile failure is a source-located `*jade.Error` that names the Pug
@@ -193,10 +224,12 @@ CI runs the same checks on pushes and pull requests.
 
 ### Executable fixture suite
 
-The Pug fixtures under `testdata/v1`, `testdata/v2` and `testdata/each` are
-compiled to `html/template` source, parsed, executed with fixture data, and
-compared with the neighbouring `.html` golden. Partials are exercised through
-the include/extends fixture that uses them. Run the suite with one command:
+The Pug fixtures under `testdata/v1`, `testdata/v2`, `testdata/each`,
+`testdata/frontend`, `testdata/compiler` and the dialect B fixtures under
+`testdata/b` are compiled to `html/template` source, parsed, executed with
+fixture data, and compared with the neighbouring `.html` golden. Partials are
+exercised through the include/extends fixture that uses them. Run the suite
+with one command:
 
 ```bash
 go test -run Fixtures ./...
@@ -220,6 +253,8 @@ fixtures.
 ## References
 
 - [PLAN.md](PLAN.md) — design, Pug subset, A/B expression path, risks.
+- [docs/dialect-b.md](docs/dialect-b.md) — dialect B selection, translation
+  table, `RuntimeFuncMap` and unsupported expressions.
 - [docs/decision-map.md](docs/decision-map.md) — decision statuses and grooming
   questions.
 - [docs/hex-integration.md](docs/hex-integration.md) — compiler API and hex

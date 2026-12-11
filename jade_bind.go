@@ -87,7 +87,7 @@ func (s *scope) bind(name string) string {
 }
 
 // binder walks a parsed tree and applies the binding rules.
-type binder struct{}
+type binder struct{ tree *tree }
 
 // bind runs the binding pass once for the tree. It must happen before emission
 // and after every parse (including includes and extends), because only the
@@ -98,7 +98,7 @@ func (t *tree) bind() {
 	}
 	t.bound = true
 
-	b := new(binder)
+	b := &binder{tree: t}
 	root := newScope(nil)
 	b.nodes(t.Root.Nodes, root)
 
@@ -128,7 +128,11 @@ func (b *binder) node(n node, s *scope) {
 		b.nodes(v.Nodes, s)
 	case *tagNode:
 		for i, code := range v.AttrCode {
-			v.AttrCode[i] = b.expr(code, s)
+			if b.tree.dialect == DialectB && i < len(v.AttrFrags) && len(v.AttrFrags[i]) > 1 {
+				v.AttrCode[i] = b.mergedAttr(v.tr, v.AttrFrags[i], s, v.pos)
+				continue
+			}
+			v.AttrCode[i] = b.attrExpr(v.tr, code, s, v.pos)
 		}
 		b.nodes(v.Nodes, s)
 	case *condNode:
@@ -136,16 +140,19 @@ func (b *binder) node(n node, s *scope) {
 		case itemFor, itemEach, itemForIfNotContain:
 			b.each(v, s)
 		default:
-			v.cond = b.expr(v.cond, s)
+			v.cond = b.expr(v.tr, v.cond, s, v.pos)
 			b.nodes(v.Nodes, s)
 		}
 	case *codeNode:
-		// Unbuffered `-` code is emitted as a template comment, so its text is
-		// documentation rather than a live expression.
-		if v.codeType == itemCode {
+		// Only code nodes that carry an expression are translated. Control-flow
+		// nodes such as `else` and `each ... else` use the token text as a
+		// keyword, not as an expression, and unbuffered `-` code is emitted as
+		// a template comment.
+		switch v.codeType {
+		case itemCode, itemElse, itemForElse, itemCaseDefault, itemMixinBlock:
 			return
 		}
-		v.Code = []byte(b.expr(string(v.Code), s))
+		v.Code = []byte(b.expr(v.tr, string(v.Code), s, v.pos))
 	case *mixinNode:
 		b.mixin(v, s)
 	case *blockNode, *textNode, *doctypeNode:
@@ -158,12 +165,12 @@ func (b *binder) node(n node, s *scope) {
 func (b *binder) each(n *condNode, s *scope) {
 	key, val, src, ok := n.parseForArgs()
 	if !ok {
-		n.cond = b.expr(n.cond, s)
+		n.cond = b.expr(n.tr, n.cond, s, n.pos)
 		b.nodes(n.Nodes, s)
 		return
 	}
 
-	n.forExpr = b.expr(strings.Trim(src, " "), s)
+	n.forExpr = b.expr(n.tr, strings.Trim(src, " "), s, n.pos)
 
 	inner := newScope(s)
 	n.forVal = inner.bind(val)
@@ -187,7 +194,7 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 		if i >= len(n.AttrCode) {
 			break
 		}
-		n.AttrCode[i] = b.expr(n.AttrCode[i], s)
+		n.AttrCode[i] = b.expr(n.tr, n.AttrCode[i], s, n.pos)
 
 		rest := strings.HasPrefix(name, "...")
 		base := strings.TrimLeft(name, ".")
@@ -206,8 +213,15 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 	b.nodes(n.Nodes, inner)
 }
 
-// expr rewrites references to bound variables in a Go template expression.
-func (b *binder) expr(src string, s *scope) string {
+// expr rewrites a Pug expression for emission. Dialect A rewrites references
+// to bound variables; dialect B translates the Go-expression subset to template
+// funcs and resolves bare identifiers against the same scope chain. owner is
+// the tree that contains the node, so a diagnostic in an included or extended
+// file names that file and its line rather than the root template's.
+func (b *binder) expr(owner *tree, src string, s *scope, p pos) string {
+	if b.tree.dialect == DialectB {
+		return b.exprB(owner, src, s, p)
+	}
 	if src == "" || !s.hasVars() {
 		return src
 	}
@@ -272,6 +286,100 @@ func (b *binder) expr(src string, s *scope) string {
 		}
 	}
 	return out.String()
+}
+
+// exprB translates a dialect B expression and turns every unsupported
+// expression into a source-located diagnostic. Emission never sees a
+// half-translated expression.
+func (b *binder) exprB(owner *tree, src string, s *scope, p pos) string {
+	out, err := translateB(src, s)
+	if err != nil {
+		owner.fail(p, "dialect B expression %q: %v", strings.TrimSpace(src), err)
+	}
+	return out
+}
+
+// attrExpr translates one tag attribute value for dialect B. Quoted values are
+// Pug attribute literals, including HTMX/Alpine/Tailwind client expressions, so
+// they bypass go/parser entirely and keep the literal emission path shared with
+// dialect A.
+func (b *binder) attrExpr(owner *tree, src string, s *scope, p pos) string {
+	if b.tree.dialect != DialectB {
+		return b.expr(owner, src, s, p)
+	}
+	if isQuoteQuoted(src) {
+		if _, ok := attrLiteral(src); ok {
+			return src
+		}
+	}
+
+	out, err := translateB(src, s)
+	if err != nil {
+		owner.fail(p, "dialect B expression %q: %v", strings.TrimSpace(src), err)
+	}
+	return out
+}
+
+// mergedAttr translates the fragments tagNode.attr records for a repeated
+// attribute (Pug class shorthand and duplicate attributes). All-literal
+// fragments collapse back into one quoted string so class shorthand stays a
+// literal attribute; mixed fragments translate each expression and concatenate
+// with the template print built-in. Keeping the fragments structured means a
+// string literal containing ` " " ` is never mistaken for a merge boundary.
+func (b *binder) mergedAttr(owner *tree, parts []string, s *scope, p pos) string {
+	literals := make([]string, len(parts))
+	translated := make([]string, len(parts))
+	allLiteral := true
+	for i, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			owner.fail(p, "dialect B expression: empty merged attribute fragment")
+		}
+		if v, ok := attrLiteral(part); ok {
+			literals[i] = v
+			continue
+		}
+		allLiteral = false
+		out, err := translateB(part, s)
+		if err != nil {
+			owner.fail(p, "dialect B expression %q: %v", part, err)
+		}
+		translated[i] = out
+	}
+	if allLiteral {
+		return quoteAttrLiteral(strings.Join(literals, " "))
+	}
+
+	values := make([]string, 0, len(parts)*2)
+	for i := range parts {
+		if i > 0 {
+			values = append(values, `" "`)
+		}
+		if translated[i] == "" {
+			values = append(values, strconv.Quote(literals[i]))
+		} else {
+			values = append(values, translated[i])
+		}
+	}
+	return "(print " + strings.Join(values, " ") + ")"
+}
+
+// quoteAttrLiteral encodes a value the way the attribute literal emitter
+// expects it: a double-quoted Pug value where only the delimiter quote is
+// backslash-escaped. strconv.Quote would add Go escapes that attrLiteral does
+// not decode, so a Windows path or client-side regexp would gain backslashes.
+func quoteAttrLiteral(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + 2)
+	b.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // skipQuoted returns the index just past a quoted literal starting at i.

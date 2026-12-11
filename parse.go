@@ -25,8 +25,9 @@ type tree struct {
 	block map[string]*listNode
 	bound bool // binding pass applied; see bind()
 
-	fsys fs.FS  // filesystem includes and extends resolve through; nil means the OS
-	path string // resolved filesystem path of this template, used for include resolution
+	fsys    fs.FS   // filesystem includes and extends resolve through; nil means the OS
+	path    string  // resolved filesystem path of this template, used for include resolution
+	dialect Dialect // expression dialect; zero value is DialectA
 
 	stack []string // resolved paths of the templates being parsed, root first
 }
@@ -37,9 +38,10 @@ func (t *tree) Copy() *tree {
 		return nil
 	}
 	return &tree{
-		Name: t.Name,
-		Root: t.Root.CopyList(),
-		text: t.text,
+		Name:    t.Name,
+		Root:    t.Root.CopyList(),
+		text:    t.text,
+		dialect: t.dialect,
 	}
 }
 
