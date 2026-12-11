@@ -24,8 +24,8 @@ Pug-shaped source  ->  html/template source  ->  HTML
   (decision-12).
 - An optional, explicitly selected Go-expression translator (B) is planned.
 - A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
-- An FS-aware compiler for `include`/`extends` over `io/fs` (planned in the
-  compiler work; the current package-level API is the upstream `Parse`).
+- An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
+  caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
 - A library that hex can consume through a thin adapter.
 
 ## What this is not
@@ -85,8 +85,40 @@ func main() {
 }
 ```
 
-The FS-aware compiler API (`jade.New(fsys, ...)`), executable fixture suite
-and Go-expression dialect are tracked in the backlog.
+### Compiling includes and extends
+
+`jade.New` builds an FS-aware compiler. `include` and `extends` resolve
+relative to the including template through the `fs.FS` you supply, so an
+`embed.FS`, `os.DirFS` or merged theme overlay works without the compiler
+touching the OS filesystem:
+
+```go
+// viewsFS is the caller's embed.FS, os.DirFS or merged theme overlay.
+compiler := jade.New(viewsFS) // or jade.New(viewsFS, jade.WithDir("views"))
+
+compiled, err := compiler.Compile("pages/home.pug", source)
+if err != nil {
+	panic(err)
+}
+
+// The method matches hex/view's Preprocessor shape (hex/view side abbreviated).
+engine, err := view.New(viewsFS,
+	view.WithPreprocessor(".pug", compiler.Preprocess),
+	view.WithPreprocessor(".jade", compiler.Preprocess),
+)
+```
+
+`Compile` and `Preprocess` return the same source. Extensionless paths prefer
+`.pug` (canonical) and then the `.jade` alias. `.pug`/`.jade` includes are
+compiled and composed; `.js`, `.css`, `.tpl` and `.md` includes are copied
+verbatim; other extensions and every filter are diagnostics. Missing includes,
+include cycles and `extends` cycles fail with the file, line and column, and a
+failed compile returns no template source.
+
+Every `.pug`/`.jade` file is an ordinary template: there is no page or include
+marker, so the caller decides which compiled template to render (decision-11).
+The package-level `jade.Preprocess(name, source)` and `jade.Parse` keep working
+without a compiler; relative includes then read through the OS filesystem.
 
 ### Diagnostics
 

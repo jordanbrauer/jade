@@ -6,7 +6,7 @@ package jade
 
 import (
 	"fmt"
-	"net/http"
+	"io/fs"
 	"unicode/utf8"
 )
 
@@ -25,7 +25,8 @@ type tree struct {
 	block map[string]*listNode
 	bound bool // binding pass applied; see bind()
 
-	fs http.FileSystem // embedded file system
+	fsys fs.FS  // filesystem includes and extends resolve through; nil means the OS
+	path string // resolved filesystem path of this template, used for include resolution
 
 	stack []string // resolved paths of the templates being parsed, root first
 }
@@ -199,16 +200,21 @@ func (t *tree) Parse(text []byte) (tree *tree, err error) {
 	t.bound = false
 	t.lex = lex(t.Name, text)
 	t.text = string(text)
+	if t.path == "" {
+		t.path = pathKey(t.Name)
+	}
 	if len(t.stack) == 0 {
-		t.stack = []string{pathKey(t.Name)}
+		t.stack = []string{t.path}
 	}
 	t.topParse()
 	t.lex = nil
 	return t, nil
 }
 
-// New allocates a new parse tree with the given name.
-func New(name string) *tree {
+// newTree allocates a new parse tree with the given name. The compiler
+// constructor New is the public entry point; a tree is an internal parse
+// representation.
+func newTree(name string) *tree {
 	return &tree{
 		Name:  name,
 		mixin: map[string]*mixinNode{},

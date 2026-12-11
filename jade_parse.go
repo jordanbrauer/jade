@@ -4,8 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"io/ioutil"
-	"net/http"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -405,7 +404,7 @@ func (t *tree) parseBlock(tk item) *blockNode {
 }
 
 func (t *tree) parseInclude(tk item) *listNode {
-	switch ext := filepath.Ext(tk.val); ext {
+	switch ext := path.Ext(pathKey(tk.val)); ext {
 	case ".jade", ".pug", "":
 		return t.parseSubFile(tk)
 	case ".js", ".css", ".tpl", ".md":
@@ -428,22 +427,22 @@ func (t *tree) parseInclude(tk item) *listNode {
 // with its layout. Diagnostics from the sub-template keep their own file and
 // line instead of being wrapped in the caller's position.
 func (t *tree) parseSubFile(tk item) *listNode {
-	path, bb, err := t.resolveInclude(tk.val)
+	resolved, bb, err := t.resolveInclude(tk.val)
 	if err != nil {
 		t.errorfAtCause(tk, err, "%s %q: %v", includeVerb(tk.typ), tk.val, err)
 	}
 	for _, seen := range t.stack {
-		if seen == path {
-			chain := append(append([]string(nil), t.stack...), path)
+		if seen == resolved {
+			chain := append(append([]string(nil), t.stack...), resolved)
 			t.errorfAt(tk, "%s cycle: %s", includeVerb(tk.typ), strings.Join(chain, " -> "))
 		}
 	}
 
-	incTree := New(path)
+	incTree := newTree(resolved)
 	incTree.block = t.block
 	incTree.mixin = t.mixin
-	incTree.fs = t.fs
-	incTree.stack = append(append([]string(nil), t.stack...), path)
+	incTree.fsys = t.fsys
+	incTree.stack = append(append([]string(nil), t.stack...), resolved)
 
 	if _, err := incTree.Parse(bb); err != nil {
 		t.abort(err)
@@ -462,15 +461,15 @@ func includeVerb(t itemType) string {
 // resolveInclude resolves path relative to the current template's directory,
 // preferring the canonical .pug extension over the .jade alias when the path
 // has no extension. It returns the resolved path and the file's bytes.
-func (t *tree) resolveInclude(path string) (string, []byte, error) {
-	joined := t.resolvePath(path)
-	if filepath.Ext(joined) != "" {
-		bb, err := readFile(joined, t.fs)
+func (t *tree) resolveInclude(p string) (string, []byte, error) {
+	joined := t.resolvePath(p)
+	if path.Ext(joined) != "" {
+		bb, err := readFile(joined, t.fsys)
 		return joined, bb, err
 	}
 	var missing error
 	for _, ext := range []string{".pug", ".jade"} {
-		bb, err := readFile(joined+ext, t.fs)
+		bb, err := readFile(joined+ext, t.fsys)
 		if err == nil {
 			return joined + ext, bb, nil
 		}
@@ -482,28 +481,40 @@ func (t *tree) resolveInclude(path string) (string, []byte, error) {
 	return joined, nil, fmt.Errorf("no %s.pug or %s.jade file found (%w)", joined, joined, missing)
 }
 
-func (t *tree) resolvePath(path string) string {
-	currentTmplDir, _ := filepath.Split(t.Name)
-	path = filepath.Join(currentTmplDir, path)
-	return pathKey(path)
+// resolvePath resolves an include or extends path relative to the template
+// that contains it. Paths use slash separators and are cleaned so include-cycle
+// detection compares resolved paths rather than their spelling.
+func (t *tree) resolvePath(p string) string {
+	base := t.path
+	if base == "" {
+		base = pathKey(t.Name)
+	}
+	return pathKey(path.Join(path.Dir(base), p))
 }
 
 // pathKey normalises a template path so include-cycle detection compares
 // resolved paths rather than their spelling.
-func pathKey(path string) string {
-	return filepath.ToSlash(filepath.Clean(path))
+func pathKey(p string) string {
+	return path.Clean(filepath.ToSlash(p))
 }
 
-func readFile(fname string, fs http.FileSystem) ([]byte, error) {
-	if fs == nil {
+// readFile reads a template or raw include through fsys. A nil filesystem
+// means the OS, which is what the package-level Parse API has always used.
+func readFile(fname string, fsys fs.FS) ([]byte, error) {
+	if fsys == nil {
 		return ReadFunc(fname)
 	}
+	return fs.ReadFile(fsys, fsPath(fname))
+}
 
-	file, err := fs.Open(fname)
-	if err != nil {
-		return nil, err
+// fsPath turns a resolved template path into an fs.FS path: slash-separated,
+// relative to the filesystem root and clean. It never escapes upwards because
+// include paths are joined relative to the including template.
+func fsPath(name string) string {
+	p := pathKey(name)
+	p = strings.TrimPrefix(p, "/")
+	if p == "" || p == "." {
+		return "."
 	}
-	defer file.Close()
-
-	return ioutil.ReadAll(file)
+	return p
 }

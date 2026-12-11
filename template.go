@@ -39,15 +39,29 @@ Output:
 	<!DOCTYPE html><html><body><p>Hello jade!</p></body></html>
 */
 func Parse(fname string, text []byte) (string, error) {
-	outTpl, err := New(fname).Parse(text)
-	if err != nil {
+	return compileTree(newTree(fname), text)
+}
+
+// compileTree parses source into t, runs the binding pass and returns the
+// emitted html/template source. A failure returns no source at all.
+func compileTree(t *tree, text []byte) (string, error) {
+	if _, err := t.Parse(text); err != nil {
 		return "", err
 	}
 	bb := new(bytes.Buffer)
-	if err := outTpl.emit(bb); err != nil {
+	if err := t.emit(bb); err != nil {
 		return "", err
 	}
 	return bb.String(), nil
+}
+
+// Preprocess compiles Pug source without a caller-supplied filesystem, which is
+// the shape hex/view's Preprocessor expects. It is equivalent to Parse:
+// includes and extends that are not absolute resolve against the OS filesystem
+// via ReadFunc. Callers that load templates from an embed.FS or an overlay
+// should build a Compiler with New and bind its Preprocess method instead.
+func Preprocess(name string, source []byte) (string, error) {
+	return Parse(name, source)
 }
 
 // ParseFile parse the jade template file in given filename
@@ -61,24 +75,19 @@ func ParseFile(fname string) (string, error) {
 
 // ParseWithFileSystem parse in context of a http.FileSystem (supports embedded files)
 func ParseWithFileSystem(fname string, text []byte, fs http.FileSystem) (str string, err error) {
-	outTpl := New(fname)
-	outTpl.fs = fs
-
-	outTpl, err = outTpl.Parse(text)
-	if err != nil {
-		return "", err
+	outTpl := newTree(fname)
+	if fs != nil {
+		outTpl.fsys = httpFileSystem{fs}
 	}
-
-	bb := new(bytes.Buffer)
-	if err := outTpl.emit(bb); err != nil {
-		return "", err
-	}
-	return bb.String(), nil
+	return compileTree(outTpl, text)
 }
 
 // ParseFileFromFileSystem parse template file in context of a http.FileSystem (supports embedded files)
 func ParseFileFromFileSystem(fname string, fs http.FileSystem) (str string, err error) {
-	text, err := readFile(fname, fs)
+	if fs == nil {
+		return ParseFile(fname)
+	}
+	text, err := readFile(fname, httpFileSystem{fs})
 	if err != nil {
 		return "", err
 	}

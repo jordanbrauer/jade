@@ -40,23 +40,25 @@ execute it with fixture data.
 
 ```go
 func Parse(fname string, text []byte) (string, error)
+func Preprocess(name string, source []byte) (string, error) // equivalent to Parse
 ```
 
-The existing package-level `Preprocess` shape must remain usable:
+The package-level `Preprocess` has the shape hex/view expects, so callers
+without an FS — and callers whose relative includes should read through the OS
+filesystem — can keep using it:
 
 ```go
 type Preprocessor func(name string, source []byte) (string, error)
 ```
 
-Callers without includes can keep using it.
-
-### Planned compiler surface
-
-The exact names are finalized during the compiler work, but the contract is:
+### Compiler surface (landed in TASK-5)
 
 ```go
 // New builds an FS-aware compiler.
 func New(fsys fs.FS, opts ...Option) *Compiler
+
+// WithDir scopes template names and include resolution to a subtree of fsys.
+func WithDir(dir string) Option
 
 // Compile compiles one template, resolving includes/extends through fsys.
 func (c *Compiler) Compile(name string, source []byte) (string, error)
@@ -80,7 +82,11 @@ Requirements:
 - The compiler never panics on malformed input and never writes diagnostics
   into the rendered output.
 - `New` resolves includes/extends relative to the calling template's path over
-  the supplied `fs.FS`; the caller controls overlays.
+  the supplied `fs.FS`; the caller controls overlays. `WithDir` scopes names
+  and resolution to a subtree; diagnostics report resolved paths inside the
+  filesystem.
+- `New` replaces the old upstream `New(name string) *tree` constructor, which
+  was never a documented API. `Parse` remains the standalone entry point.
 - The optional B dialect is selected explicitly; A-mode output is unchanged
   when B is off.
 - B runtime helpers are exposed through a documented `RuntimeFuncMap` that
@@ -102,14 +108,15 @@ The compiler and hex still must agree on:
 - whether a compiled file may reference another template by name or must be
   self-contained.
 
-The fork test suite must cover the chosen mechanism before hex adoption.
+The compiler test suite (`jade_compiler_test.go`) covers this mechanism over
+`fs.FS` before hex adoption.
 
-Current include resolution, which TASK-5 extends to `io/fs`:
+Include resolution (implemented in TASK-5 over `io/fs`):
 
 - paths resolve relative to the including template;
 - an extensionless `include`/`extends` resolves to `<path>.pug` first, then
   `<path>.jade` (decision-12);
-- `.css`, `.js`, `.md` and `.tpl` includes are inlined verbatim; other
+- `.js`, `.css`, `.tpl` and `.md` includes are inlined verbatim; other
   extensions are rejected with a diagnostic;
 - missing files, include cycles and `extends` cycles are source-located
   diagnostics. A missing file's `Err` wraps the underlying `fs` error (for

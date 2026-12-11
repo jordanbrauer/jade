@@ -9,7 +9,7 @@ import (
 // bound" flag: parsing a second template into the same tree must bind its
 // each/range nodes again instead of emitting the unbound fallback.
 func TestBindAfterReparse(t *testing.T) {
-	tr := New("reparse")
+	tr := newTree("reparse")
 	if _, err := tr.Parse([]byte("ul\n  each val in .Items\n    li= val")); err != nil {
 		t.Fatalf("first parse: %v", err)
 	}
