@@ -23,7 +23,7 @@ Trivial usage:
 	)
 
 	func handler(w http.ResponseWriter, r *http.Request) {
-		jadeTpl, _ := jade.Parse("jade", []byte("doctype 5\n html: body: p Hello #{.Word}!"))
+		jadeTpl, _ := jade.Parse("jade", []byte("doctype 5\n html: body: p Hello #{Word}!"))
 		goTpl, _ := template.New("html").Parse(jadeTpl)
 
 		goTpl.Execute(w, struct{ Word string }{"jade"})
@@ -40,20 +40,6 @@ Output:
 */
 func Parse(fname string, text []byte) (string, error) {
 	return compileTree(newTree(fname), text)
-}
-
-// ParseDialect compiles source with an explicitly selected expression dialect.
-// Parse is equivalent to ParseDialect with DialectA, which is the default; B
-// is never inferred from the source. Dialect B requires merging
-// RuntimeFuncMap into the html/template FuncMap before parsing the emitted
-// source.
-func ParseDialect(fname string, text []byte, dialect Dialect) (string, error) {
-	if !dialect.valid() {
-		return "", &Error{Name: fname, Msg: "unknown expression dialect: " + dialect.String()}
-	}
-	t := newTree(fname)
-	t.dialect = dialect
-	return compileTree(t, text)
 }
 
 // compileTree parses source into t, runs the binding pass and returns the

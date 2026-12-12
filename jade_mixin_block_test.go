@@ -24,13 +24,13 @@ import (
 	"github.com/jordanbrauer/jade"
 )
 
-// mixinBlockTemplate compiles source in the requested dialect, then parses and
-// executes the emitted source with data.
-func mixinBlockTemplate(t *testing.T, name string, source []byte, dialect jade.Dialect, data any) (emitted, rendered string) {
+// mixinBlockTemplate compiles source, then parses and executes the emitted
+// source with data.
+func mixinBlockTemplate(t *testing.T, name string, source []byte, data any) (emitted, rendered string) {
 	t.Helper()
-	compiled, err := jade.ParseDialect(name, source, dialect)
+	compiled, err := jade.Parse(name, source)
 	if err != nil {
-		t.Fatalf("ParseDialect(%s): %v", name, err)
+		t.Fatalf("Parse(%s): %v", name, err)
 	}
 	return compiled, executeMixinBlockTemplate(t, name, compiled, data)
 }
@@ -73,7 +73,7 @@ func TestMixinBlockRendersCallerContent(t *testing.T) {
   p body one
   p body two
 `
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	want := `<article class="article"><h1>Hello world</h1><p>body one</p><p>body two</p><footer>after block</footer></article>`
 	if !strings.Contains(rendered, want) {
 		t.Fatalf("rendered HTML is missing %q\n%s", want, rendered)
@@ -111,7 +111,7 @@ mixin shell
 +shell
   p filled
 `
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	for _, want := range []string{
 		`<div class="card"><h2>A</h2><p class="empty">no content</p></div>`,
 		`<div class="card"><h2>B</h2><p>given</p></div>`,
@@ -151,7 +151,7 @@ mixin layout(title)
 +layout('Title')
   p forwarded twice
 `
-	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	for _, want := range []string{
 		// A mixin call nested in the caller's block content keeps its own block.
 		`<div class="card"><h2>Inner</h2><p>deep body</p></div>`,
@@ -174,7 +174,7 @@ mixin layout(title)
 func TestMixinBlockInsideEachAndIf(t *testing.T) {
 	const source = `mixin list
   ul
-    each item in .Items
+    each item in Items
       li
         span.count= item
         block
@@ -184,12 +184,12 @@ mixin conditional(show)
       block
 +list
   em shown
-+conditional(.Active)
++conditional(Active)
   p active body
-+conditional(.Inactive)
++conditional(Inactive)
   p never
-+conditional(.Active)
-  each note in .Notes
++conditional(Active)
+  each note in Notes
     p= note
 `
 	data := map[string]any{
@@ -198,7 +198,7 @@ mixin conditional(show)
 		"Inactive": false,
 		"Notes":    []string{"first", "second"},
 	}
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, data)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	for _, want := range []string{
 		`<li><span class="count">one</span><em>shown</em></li>`,
 		`<li><span class="count">two</span><em>shown</em></li>`,
@@ -228,7 +228,7 @@ func TestMixinBlockRepeatPlaceholder(t *testing.T) {
 +twice
   p repeated
 `
-	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	want := "<p>repeated</p><hr/><p>repeated</p>"
 	if !strings.Contains(rendered, want) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q", rendered, want)
@@ -245,11 +245,11 @@ func TestMixinBlockInsideCase(t *testing.T) {
       block
     default
       p.other other
-+status(.Status)
++status(Status)
   span published
 `
 	data := map[string]any{"Status": "live"}
-	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, data)
+	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	if want := `<p class="live">live</p><span>published</span>`; !strings.Contains(rendered, want) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q", rendered, want)
 	}
@@ -284,12 +284,12 @@ mixin outer
       p no
 +outer
 `
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	if want := `<div class="inner"><p>yes</p></div>`; !strings.Contains(rendered, want) {
 		t.Errorf("rendered HTML = %q, want it to contain %q\n%s", rendered, want, emitted)
 	}
 
-	emittedAbsent, renderedAbsent := mixinBlockTemplate(t, "views/page.pug", []byte(absent), jade.DialectA, nil)
+	emittedAbsent, renderedAbsent := mixinBlockTemplate(t, "views/page.pug", []byte(absent), nil)
 	if want := `<div class="inner"><p>no</p></div>`; !strings.Contains(renderedAbsent, want) {
 		t.Errorf("rendered HTML = %q, want it to contain %q\n%s", renderedAbsent, want, emittedAbsent)
 	}
@@ -307,12 +307,12 @@ func TestMixinBlockPresenceElseIfPresent(t *testing.T) {
 	const source = `mixin card
   if block
     p present
-  else if .Condition
+  else if Condition
     p other
 +card
   p caller
 `
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, map[string]any{"Condition": true})
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), map[string]any{"Condition": true})
 	if want := `<p>present</p>`; !strings.Contains(rendered, want) {
 		t.Errorf("rendered HTML = %q, want it to contain %q\n%s", rendered, want, emitted)
 	}
@@ -326,18 +326,76 @@ func TestMixinBlockPresenceElseIfPresent(t *testing.T) {
 	}
 }
 
-// TestMixinBlockDialectBBlockIsData pins the dialect B boundary documented in
-// docs/dialect-b.md: a bare `block` operand is a data field there, while
-// `if block` would still fold as a presence test inside a mixin definition.
-func TestMixinBlockDialectBBlockIsData(t *testing.T) {
-	const source = `mixin card
-  p= block
-+card
-  p caller
-`
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectB, map[string]any{"block": "data value"})
-	if want := "<p>data value</p>"; !strings.Contains(rendered, want) {
-		t.Fatalf("rendered HTML = %q, want it to contain %q\n%s", rendered, want, emitted)
+// TestMixinBlockBlockOperandIsData pins the block-operand boundary: a bare
+// `block` operand is a data identifier (`= block` reads `.block`), while
+// `if block` / `unless block` keep their presence meaning inside a mixin
+// definition. Only the statement forms are placeholders.
+func TestMixinBlockBlockOperandIsData(t *testing.T) {
+	data := map[string]any{
+		"block": "data value",
+		"Kind":  "data value",
+		"Items": []string{"data value"},
+	}
+	cases := []struct {
+		name   string
+		source string
+		data   map[string]any
+		want   string
+	}{
+		{
+			name:   "buffered-code",
+			source: "mixin card\n  p= block\n+card\n  p caller\n",
+			want:   "<p>data value</p>",
+		},
+		{
+			name:   "unescaped-buffered-code",
+			source: "mixin card\n  p!= block\n+card\n  p caller\n",
+			want:   "<p>data value</p>",
+		},
+		{
+			name:   "interpolation",
+			source: "mixin card\n  p #{block}\n+card\n  p caller\n",
+			want:   "<p>data value</p>",
+		},
+		{
+			name:   "attribute-expression",
+			source: "mixin card\n  div(title=block) x\n+card\n  p caller\n",
+			want:   `<div title="data value">x</div>`,
+		},
+		{
+			name:   "each-source",
+			source: "mixin card\n  each item in block\n    p= item\n+card\n  p caller\n",
+			data:   map[string]any{"block": []string{"data value"}},
+			want:   "<p>data value</p>",
+		},
+		{
+			name:   "case-expression",
+			source: "mixin card\n  case block\n    when 'data value'\n      p matched\n    default\n      p other\n+card\n  p caller\n",
+			want:   "<p>matched</p>",
+		},
+		{
+			name:   "when-value",
+			source: "mixin card\n  case Kind\n    when block\n      p matched\n    default\n      p other\n+card\n  p caller\n",
+			want:   "<p>matched</p>",
+		},
+		{
+			name:   "mixin-argument",
+			source: "mixin inner(value)\n  p= value\nmixin card\n  +inner(block)\n+card\n  p caller\n",
+			want:   "<p>data value</p>",
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			caseData := data
+			if tc.data != nil {
+				caseData = tc.data
+			}
+			emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(tc.source), caseData)
+			if !strings.Contains(rendered, tc.want) {
+				t.Fatalf("rendered HTML = %q, want it to contain %q\n%s", rendered, tc.want, emitted)
+			}
+		})
 	}
 }
 
@@ -347,7 +405,7 @@ func TestMixinBlockDialectBBlockIsData(t *testing.T) {
 // binding pass.
 func TestMixinBlockNameIsNotReservedWhenBound(t *testing.T) {
 	const source = `mixin list
-  each block in .Items
+  each block in Items
     p= block
 mixin label(block)
   span= block
@@ -355,7 +413,7 @@ mixin label(block)
 +label('value')
 `
 	data := map[string]any{"Items": []string{"one", "two"}}
-	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, data)
+	_, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	for _, want := range []string{"<p>one</p>", "<p>two</p>", "<span>value</span>"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("rendered HTML is missing %q\n%s", want, rendered)
@@ -377,7 +435,7 @@ mixin outer(x)
 +outer('outer')
   +inner('inner')
 `
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), nil)
 	for _, want := range []string{
 		`<h1>outer</h1>`,
 		`<b>inner</b>`,
@@ -394,17 +452,17 @@ mixin outer(x)
 }
 
 // TestMixinBlockPresenceHonoursBinding proves a `block` binding wins over the
-// presence test: `each block in .Items` declares an ordinary variable, so
+// presence test: `each block in Items` declares an ordinary variable, so
 // `if block` is a runtime conditional, not a compile-time fold.
 func TestMixinBlockPresenceHonoursBinding(t *testing.T) {
 	const source = `mixin list
-  each block in .Items
+  each block in Items
     if block
       p= block
 +list
 `
 	data := map[string]any{"Items": []string{"one", "two"}}
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, data)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	for _, want := range []string{"<p>one</p>", "<p>two</p>"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("rendered HTML is missing %q\n%s\n%s", want, rendered, emitted)
@@ -428,7 +486,7 @@ func TestMixinWithoutBlockUnchanged(t *testing.T) {
 +dialog('Whoop')
 `
 	wantBare := "<div class=\"dialog\"><h1>Whoop</h1><p>stuff</p></div>"
-	emittedBare, renderedBare := mixinBlockTemplate(t, "views/page.pug", []byte(bare), jade.DialectA, nil)
+	emittedBare, renderedBare := mixinBlockTemplate(t, "views/page.pug", []byte(bare), nil)
 	if !strings.Contains(renderedBare, wantBare) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q", renderedBare, wantBare)
 	}
@@ -440,7 +498,7 @@ func TestMixinWithoutBlockUnchanged(t *testing.T) {
 +dialog('Whoop')
   p ignored content
 `
-	emittedUnused, renderedUnused := mixinBlockTemplate(t, "views/page.pug", []byte(withUnusedBlock), jade.DialectA, nil)
+	emittedUnused, renderedUnused := mixinBlockTemplate(t, "views/page.pug", []byte(withUnusedBlock), nil)
 	if strings.Contains(renderedUnused, "ignored content") {
 		t.Errorf("caller content rendered although the mixin has no block\n%s", renderedUnused)
 	}
@@ -465,12 +523,12 @@ func TestMixinBlockBindsCallerScope(t *testing.T) {
   .badge
     h2= title
     block
-each title in .Items
+each title in Items
   +badge(title)
     p= title
 `
 	data := map[string]any{"Items": []string{"first", "second"}}
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectA, data)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	for _, want := range []string{
 		`<div class="badge"><h2>first</h2><p>first</p></div>`,
 		`<div class="badge"><h2>second</h2><p>second</p></div>`,
@@ -492,10 +550,10 @@ each title in .Items
 	}
 }
 
-// TestMixinBlockDialectB proves block content follows the selected dialect: a
-// B expression in the caller block is translated and executed like any other B
-// expression.
-func TestMixinBlockDialectB(t *testing.T) {
+// TestMixinBlockExpression proves block content uses the one expression
+// language: an operator expression in the caller block is translated and
+// executed like any other expression.
+func TestMixinBlockExpression(t *testing.T) {
 	const source = `mixin box(label)
   .box
     h2= label
@@ -504,12 +562,12 @@ func TestMixinBlockDialectB(t *testing.T) {
   p= Count + 1
 `
 	data := map[string]any{"Count": 3}
-	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), jade.DialectB, data)
+	emitted, rendered := mixinBlockTemplate(t, "views/page.pug", []byte(source), data)
 	if want := "<div class=\"box\"><h2>Count</h2><p>4</p></div>"; !strings.Contains(rendered, want) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q\n%s", rendered, want, emitted)
 	}
 	if !strings.Contains(emitted, `{{ (add .Count 1) }}`) {
-		t.Errorf("dialect B block expression was not translated\n%s", emitted)
+		t.Errorf("block expression was not translated\n%s", emitted)
 	}
 }
 
@@ -534,9 +592,9 @@ func TestMixinBlockIncludedDefinition(t *testing.T) {
 }
 
 // TestMixinBlockDiagnostics pins malformed block usage: bare `block` outside a
-// mixin definition, a presence test outside a mixin, `block` used as an
-// expression, and an `else if` chain after an absent block. Every case is a
-// source-located *jade.Error with no emitted source.
+// mixin definition, a presence test outside a mixin, a named block inside a
+// mixin, `else if block`, and an `else if` chain after an absent block. Every
+// case is a source-located *jade.Error with no emitted source.
 func TestMixinBlockDiagnostics(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -563,56 +621,6 @@ func TestMixinBlockDiagnostics(t *testing.T) {
 			wantMsg:  `the "block" presence test is only valid inside a mixin definition`,
 		},
 		{
-			name:     "block-as-expression",
-			source:   "mixin card\n  p= block\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-unescaped-expression",
-			source:   "mixin card\n  p!= block\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-interpolation",
-			source:   "mixin card\n  p #{block}\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-attribute-expression",
-			source:   "mixin card\n  div(title=block)\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-each-source",
-			source:   "mixin card\n  each item in block\n    p= item\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-case-expression",
-			source:   "mixin card\n  case block\n    when 'a'\n      p a\n+card\n  p caller\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			name:     "block-as-mixin-argument",
-			source:   "mixin inner\n  p inner\nmixin card\n  +inner(block)\n+card\n  p caller\n",
-			wantLine: 4,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
-			// A malformed definition is diagnosed when it is parsed, even if it
-			// is never used and never emitted.
-			name:     "block-as-expression-unused-definition",
-			source:   "mixin card\n  p= block\n",
-			wantLine: 2,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
 			name:     "named-block-inside-mixin",
 			source:   "mixin card\n  block section\n+card\n  p caller\n",
 			wantLine: 2,
@@ -620,19 +628,13 @@ func TestMixinBlockDiagnostics(t *testing.T) {
 		},
 		{
 			name:     "else-if-block",
-			source:   "mixin card\n  if .Condition\n    p c\n  else if block\n    p b\n+card\n  p caller\n",
+			source:   "mixin card\n  if Condition\n    p c\n  else if block\n    p b\n+card\n  p caller\n",
 			wantLine: 4,
 			wantMsg:  "`else if block` is not supported",
 		},
 		{
-			name:     "when-block",
-			source:   "mixin card\n  case .Kind\n    when block\n      p a\n+card\n  p caller\n",
-			wantLine: 3,
-			wantMsg:  "block is a statement placeholder, not an expression",
-		},
-		{
 			name:     "else-if-after-absent-block",
-			source:   "mixin card\n  if block\n    p has\n  else if .Condition\n    p other\n+card\n",
+			source:   "mixin card\n  if block\n    p has\n  else if Condition\n    p other\n+card\n",
 			wantLine: 2,
 			wantMsg:  "`else if` after a block presence test is not supported",
 		},

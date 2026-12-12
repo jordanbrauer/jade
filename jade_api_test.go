@@ -28,7 +28,7 @@ func TestPublicAPIParseAndPreprocess(t *testing.T) {
 		wantEmitted = `<p>{{ .Greeting }}</p>`
 		wantHTML    = `<p>hello</p>`
 	)
-	source := []byte("p= .Greeting\n")
+	source := []byte("p= Greeting\n")
 	data := map[string]string{"Greeting": "hello"}
 
 	parsed, err := jade.Parse(name, source)
@@ -79,74 +79,47 @@ func TestPublicAPIParseAndPreprocess(t *testing.T) {
 	}
 }
 
-// TestPublicAPIParseDialect covers ParseDialect and explicit dialect selection:
-// A is the default and byte-identical to Parse, B translates to RuntimeFuncMap
-// helpers and executes, and an unknown dialect is a diagnostic rather than a
-// silent fallback.
-func TestPublicAPIParseDialect(t *testing.T) {
-	aSource := []byte("p= .Greeting\n")
-	parsed, err := jade.Parse("dialect-a.pug", aSource)
+// TestPublicAPIExpressionModel covers the single expression language on every
+// entry point: a Go expression is translated identically by Parse,
+// Preprocess, Compile and Compiler.Preprocess, the emitted source parses with
+// RuntimeFuncMap, and it executes. There is one expression language, with no
+// configuration or consumer selection.
+func TestPublicAPIExpressionModel(t *testing.T) {
+	const want = `<p>{{ (add .Greeting "!") }}</p>`
+	source := []byte("p= Greeting + \"!\"\n")
+	data := map[string]any{"Greeting": "Hello"}
+
+	parsed, err := jade.Parse("expression.pug", source)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	explicitA, err := jade.ParseDialect("dialect-a.pug", aSource, jade.DialectA)
-	if err != nil {
-		t.Fatalf("ParseDialect(A): %v", err)
-	}
-	if explicitA != parsed {
-		t.Fatalf("ParseDialect(A) = %q, want Parse output %q", explicitA, parsed)
-	}
-	if got := executeTemplate(t, "dialect-a.pug", explicitA, map[string]any{"Greeting": "hello"}); got != `<p>hello</p>` {
-		t.Fatalf("ParseDialect(A) rendered %q, want %q", got, "<p>hello</p>")
+	if parsed != want {
+		t.Fatalf("Parse = %q, want %q", parsed, want)
 	}
 
-	bSource := []byte("p= Greeting + \"!\"\n")
-	explicitB, err := jade.ParseDialect("dialect-b.pug", bSource, jade.DialectB)
+	preprocessed, err := jade.Preprocess("expression.pug", source)
 	if err != nil {
-		t.Fatalf("ParseDialect(B): %v", err)
+		t.Fatalf("Preprocess: %v", err)
 	}
-	const wantB = `<p>{{ (add .Greeting "!") }}</p>`
-	if explicitB != wantB {
-		t.Fatalf("ParseDialect(B) = %q, want %q", explicitB, wantB)
-	}
-	if explicitB == parsed {
-		t.Fatal("dialect B emitted the dialect A form; selection is not explicit")
-	}
-	if got := executeTemplate(t, "dialect-b.pug", explicitB, map[string]any{"Greeting": "Hello"}); got != `<p>Hello!</p>` {
-		t.Fatalf("ParseDialect(B) rendered %q, want %q", got, "<p>Hello!</p>")
+	if preprocessed != parsed {
+		t.Fatalf("Preprocess output differs from Parse:\n--- preprocess ---\n%s\n--- parse ---\n%s", preprocessed, parsed)
 	}
 
-	for _, tc := range []struct {
-		name    string
-		compile func() (string, error)
-	}{
-		{
-			name: "ParseDialect",
-			compile: func() (string, error) {
-				return jade.ParseDialect("unknown.pug", []byte("p hi\n"), jade.Dialect(42))
-			},
-		},
-		{
-			name: "Compiler.Compile",
-			compile: func() (string, error) {
-				return jade.New(fstest.MapFS{}, jade.WithDialect(jade.Dialect(42))).Compile("unknown.pug", []byte("p hi\n"))
-			},
-		},
-	} {
-		emitted, err := tc.compile()
-		if err == nil {
-			t.Fatalf("%s accepted an unknown dialect; emitted %q", tc.name, emitted)
-		}
-		if emitted != "" {
-			t.Fatalf("%s returned source with an error:\n%s", tc.name, emitted)
-		}
-		var diag *jade.Error
-		if !errors.As(err, &diag) {
-			t.Fatalf("%s unknown-dialect error is not a *jade.Error: %T %v", tc.name, err, err)
-		}
-		if !strings.Contains(diag.Msg, "unknown expression dialect") {
-			t.Fatalf("%s message = %q, want an unknown dialect diagnostic", tc.name, diag.Msg)
-		}
+	compiler := jade.New(fstest.MapFS{})
+	compiled, err := compiler.Compile("expression.pug", source)
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	viaMethod, err := compiler.Preprocess("expression.pug", source)
+	if err != nil {
+		t.Fatalf("Compiler.Preprocess: %v", err)
+	}
+	if compiled != want || viaMethod != want {
+		t.Fatalf("compiler output = %q / %q, want %q", compiled, viaMethod, want)
+	}
+
+	if got := executeTemplate(t, "expression.pug", parsed, data); got != `<p>Hello!</p>` {
+		t.Fatalf("rendered %q, want %q", got, `<p>Hello!</p>`)
 	}
 }
 
@@ -182,7 +155,7 @@ func TestPublicAPISafeHTML(t *testing.T) {
 	const name = "trust.pug"
 	data := map[string]any{"Markup": "<b>hi</b>"}
 
-	trusted, err := jade.Parse(name, []byte("p!= .Markup\n"))
+	trusted, err := jade.Parse(name, []byte("p!= Markup\n"))
 	if err != nil {
 		t.Fatalf("Parse trusted form: %v", err)
 	}
@@ -193,7 +166,7 @@ func TestPublicAPISafeHTML(t *testing.T) {
 		t.Fatalf("!= rendered %q, want %q\n%s", got, `<p><b>hi</b></p>`, trusted)
 	}
 
-	escaped, err := jade.Parse(name, []byte("p= .Markup\n"))
+	escaped, err := jade.Parse(name, []byte("p= Markup\n"))
 	if err != nil {
 		t.Fatalf("Parse escaped form: %v", err)
 	}
@@ -203,7 +176,7 @@ func TestPublicAPISafeHTML(t *testing.T) {
 	}
 
 	// !{...} is the interpolation form of the same trusted marker.
-	interpolated, err := jade.Parse(name, []byte("p Trusted: !{.Markup}\n"))
+	interpolated, err := jade.Parse(name, []byte("p Trusted: !{Markup}\n"))
 	if err != nil {
 		t.Fatalf("Parse !{} form: %v", err)
 	}
@@ -213,10 +186,10 @@ func TestPublicAPISafeHTML(t *testing.T) {
 	}
 }
 
-// TestPublicAPICompiler covers New, WithDir, WithDialect and Compile: template
-// names and include resolution are scoped to the compiler root, .pug/.jade
-// includes compose, raw includes stay verbatim, and the selected dialect
-// applies to the whole include tree.
+// TestPublicAPICompiler covers New, WithDir and Compile: template names and
+// include resolution are scoped to the compiler root, .pug/.jade includes
+// compose, raw includes stay verbatim, and the expression language applies to
+// the whole include tree.
 func TestPublicAPICompiler(t *testing.T) {
 	fsys := fixtureFS(t)
 
@@ -255,21 +228,21 @@ func TestPublicAPICompiler(t *testing.T) {
 		t.Fatalf("raw include rendered %q, want %q\n%s", got, want, raw)
 	}
 
-	// WithDialect(B) applies to the page and every included partial.
-	bSource, err := fs.ReadFile(fsys, "b/includes/page.pug")
+	// The expression language applies to the page and every included partial.
+	exprSource, err := fs.ReadFile(fsys, "expressions/includes/page.pug")
 	if err != nil {
-		t.Fatalf("read dialect B fixture: %v", err)
+		t.Fatalf("read expression fixture: %v", err)
 	}
-	bCompiler := jade.New(fsys, jade.WithDir("b/includes"), jade.WithDialect(jade.DialectB))
-	bEmitted, err := bCompiler.Compile("page.pug", bSource)
+	exprCompiler := jade.New(fsys, jade.WithDir("expressions/includes"))
+	exprEmitted, err := exprCompiler.Compile("page.pug", exprSource)
 	if err != nil {
-		t.Fatalf("Compile with WithDialect(B): %v", err)
+		t.Fatalf("Compile expression include page: %v", err)
 	}
-	if !strings.Contains(bEmitted, "{{ (add .Title \"!\") }}") {
-		t.Fatalf("WithDialect(B) did not translate the page expression:\n%s", bEmitted)
+	if !strings.Contains(exprEmitted, "{{ (add .Title \"!\") }}") {
+		t.Fatalf("the compiler did not translate the page expression:\n%s", exprEmitted)
 	}
-	if got, want := executeTemplate(t, "page.pug", bEmitted, bFixtureData()), readGolden(t, fsys, "b/includes/page.html"); got != want {
-		t.Fatalf("WithDialect(B) rendered %q, want %q\n%s", got, want, bEmitted)
+	if got, want := executeTemplate(t, "page.pug", exprEmitted, expressionFixtureData()), readGolden(t, fsys, "expressions/includes/page.html"); got != want {
+		t.Fatalf("rendered %q, want %q\n%s", got, want, exprEmitted)
 	}
 }
 

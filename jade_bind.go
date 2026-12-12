@@ -9,7 +9,7 @@ import (
 // The binding pass resolves Pug-declared names (each/range loop variables and
 // mixin parameters) to Go template variables before emission.
 //
-// Pug writes `each val, key in .Items` and then refers to `val` and `key` by
+// Pug writes `each val, key in Items` and then refers to `val` and `key` by
 // name. Go template has no implicit loop bindings, so the emitter must declare
 // `{{ range $key, $val := .Items }}` and rewrite the body to `$val`/`$key`.
 // Upstream jade emitted the declarations as a comment instead, which produced
@@ -39,15 +39,6 @@ func (s *scope) resolve(name string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func (s *scope) hasVars() bool {
-	for cur := s; cur != nil; cur = cur.parent {
-		if len(cur.vars) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // allocated reports whether the template variable "$"+cand is already bound in
@@ -153,7 +144,7 @@ func (b *binder) node(n node, s *scope) {
 		b.nodes(v.Nodes, s)
 	case *tagNode:
 		for i, code := range v.AttrCode {
-			if b.tree.dialect == DialectB && i < len(v.AttrFrags) && len(v.AttrFrags[i]) > 1 {
+			if i < len(v.AttrFrags) && len(v.AttrFrags[i]) > 1 {
 				v.AttrCode[i] = b.mergedAttr(v.tr, v.AttrFrags[i], s, v.pos)
 				continue
 			}
@@ -169,10 +160,10 @@ func (b *binder) node(n node, s *scope) {
 			b.nodes(v.Nodes, s)
 		}
 	case *caseNode:
-		// The case expression and every when value are ordinary expressions in
-		// the active dialect: they resolve loop and mixin variables, and dialect
-		// B translates them (or diagnoses what B does not support). Branch
-		// bodies share the enclosing scope: case introduces no binding.
+		// The case expression and every when value are ordinary expressions:
+		// they resolve loop and mixin variables, and the translator diagnoses
+		// anything outside the supported subset. Branch bodies share the
+		// enclosing scope: case introduces no binding.
 		v.varName = b.nextCaseVar(s)
 		v.cond = b.expr(v.tr, v.cond, s, v.pos)
 		for _, br := range v.Branches {
@@ -279,111 +270,29 @@ func (b *binder) nextCaseVar(s *scope) string {
 	}
 }
 
-// expr rewrites a Pug expression for emission. Dialect A rewrites references
-// to bound variables; dialect B translates the Go-expression subset to template
-// funcs and resolves bare identifiers against the same scope chain. owner is
-// the tree that contains the node, so a diagnostic in an included or extended
-// file names that file and its line rather than the root template's.
+// expr rewrites a Pug expression for emission: it translates the Go-expression
+// subset to template funcs and resolves bare identifiers against the scope
+// chain. owner is the tree that contains the node, so a diagnostic in an
+// included or extended file names that file and its line rather than the root
+// template's.
 func (b *binder) expr(owner *tree, src string, s *scope, p pos) string {
-	if b.tree.dialect == DialectB {
-		return b.exprB(owner, src, s, p)
-	}
-	if src == "" || !s.hasVars() {
-		return src
-	}
-
-	var out strings.Builder
-	out.Grow(len(src))
-	for i := 0; i < len(src); {
-		c := src[i]
-		switch {
-		case c == '"' || c == '\'':
-			j := skipQuoted(src, i, c)
-			out.WriteString(src[i:j])
-			i = j
-		case c == '`':
-			j := strings.IndexByte(src[i+1:], '`')
-			if j < 0 {
-				out.WriteString(src[i:])
-				i = len(src)
-				continue
-			}
-			j += i + 2
-			out.WriteString(src[i:j])
-			i = j
-		case c == '/' && i+1 < len(src) && src[i+1] == '*':
-			j := strings.Index(src[i+2:], "*/")
-			if j < 0 {
-				out.WriteString(src[i:])
-				i = len(src)
-				continue
-			}
-			j += i + 4
-			out.WriteString(src[i:j])
-			i = j
-		case c == '/' && i+1 < len(src) && src[i+1] == '/':
-			out.WriteString(src[i:])
-			i = len(src)
-		case c >= '0' && c <= '9':
-			j := i
-			for j < len(src) && isNumberRune(src[j]) {
-				j++
-			}
-			out.WriteString(src[i:j])
-			i = j
-		case (c == '.' || c == '$') && i+1 < len(src) && isNameStart(src[i+1]):
-			// Field selectors (`.Name`) and existing template variables
-			// (`$name`) are not Pug bindings; keep them verbatim.
-			j := scanName(src, i+1)
-			out.WriteString(src[i:j])
-			i = j
-		case isNameStart(c):
-			j := scanName(src, i)
-			name := src[i:j]
-			if v, ok := s.resolve(name); ok {
-				out.WriteString(v)
-			} else {
-				out.WriteString(name)
-			}
-			i = j
-		default:
-			out.WriteByte(c)
-			i++
-		}
-	}
-	return out.String()
-}
-
-// exprB translates a dialect B expression and turns every unsupported
-// expression into a source-located diagnostic. Emission never sees a
-// half-translated expression.
-func (b *binder) exprB(owner *tree, src string, s *scope, p pos) string {
-	out, err := translateB(src, s)
+	out, err := translateExpression(src, s)
 	if err != nil {
-		owner.fail(p, "dialect B expression %q: %v", strings.TrimSpace(src), err)
+		owner.fail(p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
 	}
 	return out
 }
 
-// attrExpr translates one tag attribute value for dialect B. Quoted values are
-// Pug attribute literals, including HTMX/Alpine/Tailwind client expressions, so
-// they bypass go/parser entirely and keep the literal emission path shared with
-// dialect A.
+// attrExpr translates one tag attribute value. Quoted values are Pug attribute
+// literals, including HTMX/Alpine/Tailwind client expressions, so they bypass
+// go/parser entirely and keep the literal emission path.
 func (b *binder) attrExpr(owner *tree, src string, s *scope, p pos) string {
-	if b.tree.dialect != DialectB {
-		return b.expr(owner, src, s, p)
-	}
 	if isQuoteQuoted(src) {
 		if _, ok := attrLiteral(src); ok {
 			return src
 		}
 	}
-
-	out, err := translateB(src, s)
-	if err != nil {
-		owner.fail(p, "dialect B expression %q: %v", strings.TrimSpace(src), err)
-	}
-	return out
+	return b.expr(owner, src, s, p)
 }
 
 // mergedAttr translates the fragments tagNode.attr records for a repeated
@@ -399,16 +308,16 @@ func (b *binder) mergedAttr(owner *tree, parts []string, s *scope, p pos) string
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			owner.fail(p, "dialect B expression: empty merged attribute fragment")
+			owner.fail(p, "attribute merge: empty expression fragment")
 		}
 		if v, ok := attrLiteral(part); ok {
 			literals[i] = v
 			continue
 		}
 		allLiteral = false
-		out, err := translateB(part, s)
+		out, err := translateExpression(part, s)
 		if err != nil {
-			owner.fail(p, "dialect B expression %q: %v", part, err)
+			owner.fail(p, "unsupported expression %q: %v", part, err)
 		}
 		translated[i] = out
 	}
@@ -476,10 +385,4 @@ func isNameStart(c byte) bool {
 
 func isNameRune(c byte) bool {
 	return isNameStart(c) || (c >= '0' && c <= '9')
-}
-
-// isNumberRune covers decimal, hex and exponent spellings so `1e5` and `0x1f`
-// are never mistaken for identifiers.
-func isNumberRune(c byte) bool {
-	return isNameRune(c) || c == '.'
 }

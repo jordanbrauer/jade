@@ -156,7 +156,7 @@ var upstreamFixtures = []upstreamFixture{
 		// `pet` is the include's loop variable, so the partial only has a
 		// meaning inside extend.pug. The wrapper executes it directly as well.
 		partialOf:   "v1/extend.pug",
-		partialWrap: "each pet in .Pets\n  include pet",
+		partialWrap: "each pet in Pets\n  include pet",
 		partialWant: `<div class="pet"><h2>cat</h2><p>cat is <em>3</em> year(s) old.</p></div><div class="pet"><h2>dog</h2><p>dog is <em>5</em> year(s) old.</p></div>`,
 		data: map[string]any{
 			"Pets": []fixturePet{{Name: "cat", Age: 3}, {Name: "dog", Age: 5}},
@@ -284,7 +284,7 @@ var upstreamFixtures = []upstreamFixture{
 		path: "v2/inheritance/pet.pug",
 		// `petName` is page-a's loop variable. The wrapper executes it directly.
 		partialOf:   "v2/inheritance/page-a.pug",
-		partialWrap: "each petName in .Pets\n  include pet.pug",
+		partialWrap: "each petName in Pets\n  include pet.pug",
 		partialWant: "<p>cat</p><p>dog</p>",
 		data:        map[string]any{"Pets": []string{"cat", "dog"}},
 	},
@@ -354,7 +354,6 @@ type unsupportedFixture struct {
 var unsupportedFixtures = []unsupportedFixture{
 	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2, feature: featureWhile, task: "TASK-20"},
 	{path: "unsupported/mixin-block-outside.pug", wantErr: "block can only be used inside a mixin definition", wantLine: 2},
-	{path: "unsupported/mixin-block-expression.pug", wantErr: "block is a statement placeholder, not an expression", wantLine: 2},
 	{path: "unsupported/attr-spread.pug", wantErr: "&attributes is not supported", wantLine: 1, feature: featureAttrSpread, task: "TASK-15"},
 	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},
 	{path: "unsupported/filter-markdown.pug", wantErr: "filter :markdown is not supported", wantLine: 1, feature: featureFilters, task: "TASK-16"},

@@ -391,7 +391,7 @@ func headRequirement(w itemType) string {
 	case itemIf, itemUnless, itemCase, itemWhile:
 		return "needs a condition"
 	case itemEach, itemFor:
-		return `needs a loop expression, e.g. "each val in .Items"`
+		return `needs a loop expression, e.g. "each val in Items"`
 	case itemInclude:
 		return "needs a file path"
 	case itemBlockAppend, itemBlockPrepend:

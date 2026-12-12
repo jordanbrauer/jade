@@ -1,17 +1,17 @@
 ul
-  each group, gi in .Groups
-    li= printf "%d" gi
+  each group, gi in Groups
+    li= printf("%d", gi)
       each item in group
-        span= printf "%d:%s" gi item
+        span= printf("%d:%s", gi, item)
 
 ul.shadow
-  each val in .Groups
+  each val in Groups
     li
       each val in val
         span= val
 
 ul.deep
-  each val in .Groups
+  each val in Groups
     li.outer
       each val in val
         span.middle= val

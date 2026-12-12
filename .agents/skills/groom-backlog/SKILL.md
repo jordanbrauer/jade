@@ -42,7 +42,7 @@ one pass should hold.
 
 ## Sources of truth to reconcile against
 
-- `PLAN.md` — compiler scope, locked decisions, Pug subset, A/B design, phases,
+- `PLAN.md` — compiler scope, locked decisions, Pug subset, expression design, phases,
   risks, open questions.
 - `docs/compiler-api.md` — compiler API contract.
 - `README.md` — public status, scope, usage, backlog links.

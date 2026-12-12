@@ -16,8 +16,8 @@ html(lang='en')
     img(src='/pixel.gif' alt='')
     input#literal-on(type='checkbox' checked)
     input#literal-off(checked=false)
-    input#on(type='checkbox' checked=.Checked)
-    input#value(type='text' value=.Value)
+    input#on(type='checkbox' checked=Checked)
+    input#value(type='text' value=Value)
     p#plain Plain text with a #[strong tag interpolated] tag.
     p#piped
       | Plain piped text
@@ -25,34 +25,34 @@ html(lang='en')
     // A buffered comment for HTML readers.
     //- An omitted comment for template writers.
     <section data-raw="html">raw HTML line</section>
-    p#interpolated Interpolated: #{.Markup}
-    p#escaped= .Markup
-    if .Checked
+    p#interpolated Interpolated: #{Markup}
+    p#escaped= Markup
+    if Checked
       p#if if-branch
-    else if .Value
+    else if Value
       p never-if
     else
       p never-else
-    if .Unchecked
+    if Unchecked
       p never-if-2
-    else if .Value
+    else if Value
       p#else-if else-if-branch
     else
       p never-else-2
-    if .Unchecked
+    if Unchecked
       p never-if-3
     else
       p#else else-branch
-    unless .Unchecked
+    unless Unchecked
       p#unless unless-branch
     ul#each
-      each item in .Items
+      each item in Items
         li= item
     ul#each-key
-      each item, key in .Keyed
+      each item, key in Keyed
         li(data-key=key)= item
     ul#for
-      for item in .Items
+      for item in Items
         li= item
     #badge
       +badge('new', 'badge-new')

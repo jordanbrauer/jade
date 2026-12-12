@@ -21,7 +21,7 @@ mixin page(title)
 
 mixin list
   ul
-    each item in .Items
+    each item in Items
       li
         block
 
@@ -51,5 +51,5 @@ mixin list
 
 #in-if
   +card('Conditional')
-    if .Active
+    if Active
       p active body

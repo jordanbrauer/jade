@@ -18,9 +18,8 @@ import (
 // A Compiler holds no per-compile state, so one value is safe for concurrent
 // use.
 type Compiler struct {
-	fsys    fs.FS
-	dir     string
-	dialect Dialect
+	fsys fs.FS
+	dir  string
 }
 
 // Option configures a Compiler.
@@ -37,16 +36,6 @@ type Option func(*Compiler)
 func WithDir(dir string) Option {
 	return func(c *Compiler) {
 		c.dir = cleanDir(dir)
-	}
-}
-
-// WithDialect selects the expression dialect for templates compiled by this
-// compiler. The default is DialectA; DialectB is never inferred. Dialect B
-// requires merging RuntimeFuncMap into the html/template FuncMap before
-// parsing the emitted source.
-func WithDialect(d Dialect) Option {
-	return func(c *Compiler) {
-		c.dialect = d
 	}
 }
 
@@ -78,12 +67,8 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 // compiler's filesystem. It returns valid html/template source or a
 // *jade.Error; a failed compile returns no source.
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
-	if !c.dialect.valid() {
-		return "", &Error{Name: name, Msg: "unknown expression dialect: " + c.dialect.String()}
-	}
 	t := newTree(c.path(name))
 	t.fsys = c.fsys
-	t.dialect = c.dialect
 	return compileTree(t, source)
 }
 

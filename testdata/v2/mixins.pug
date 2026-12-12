@@ -32,7 +32,7 @@ mixin article(title, summary)
 
 //- Declaration
 mixin link(href, name)
-  a(class=.Class href=href)= name
+  a(class=Class href=href)= name
 //- Use
 +link("/foo", "foo")
 +link("/bar", "bar")

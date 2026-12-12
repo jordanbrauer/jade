@@ -81,7 +81,7 @@ repository.
 | ID | Decision | Status |
 |---|---|---|
 | D1 | **Approach A first:** Jade/Pug syntax compiles to Go `html/template` text, then `html/template` executes it to HTML. | Accepted |
-| D2 | **Pug syntax, not Pug semantics.** The base dialect (A) uses Go template actions (`{{ .Field }}`, `$var`, funcs, pipelines); the optional expression layer (B) translates a Go expression subset into those actions. Neither executes JavaScript. | Accepted |
+| D2 | **Pug syntax, not Pug semantics.** Templates use one Go expression language: bare identifiers, operators, selectors, calls, a simple ternary and index/slice translate to `html/template` actions and helpers. No JavaScript is executed. | Accepted (fork decision-18) |
 | D3 | **No JavaScript execution.** JS in `script.`/`style.` blocks is client code and passes through verbatim. Arbitrary `-` JS statements are not executed. | Accepted |
 | D4 | **Capabilities live in Go/Lua functions.** Templates call registered `template.FuncMap` entries; later, Lua-backed functions can be exposed the same way. | Direction |
 | D5 | **The server owns state.** Templates render server-supplied view models. Live/reactive behaviour belongs in HTMX/SSE/actors, not in template logic. | Direction |
@@ -92,7 +92,7 @@ repository.
 | D10 | **Lua is staged:** Lua-backed funcs first, Lua expressions later, a Lua render engine only if needed. No commitment beyond L1 yet. | Proposed |
 | D11 | **Fork and diverge from upstream** after the emitter rewrite; upstream fixes are best-effort cherry-picks, not a merge obligation. | Proposed |
 | D12 | **Templates are trusted app code.** Third-party themes loaded as executable Lua would be untrusted and blocked on sandboxing (hex decision-6). | Proposed |
-| D13 | **A then B.** Once the A compiler is correct, add an Amber-style Go-expression translator (B) as an optional expression dialect: bare identifiers, operators, comparisons, boolean logic, and a simple ternary translated to template funcs. | Accepted (fork decision-16) |
+| D13 | **Go-expression translator.** An Amber-style translator turns an expression subset into template funcs: bare identifiers, operators, comparisons, boolean logic, a simple ternary and index/slice. It is the only expression language. | Superseded by decision-18 |
 | D14 | **Amber is the reference, not a dependency.** Borrow the expression-translator pattern, `each`/range emission, and inheritance/inlining model; do not adopt Amber's syntax, old parser, or global `FuncMap`. | Accepted |
 | D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted (fork decision-15) |
 | D16 | **Lua/Teal/Fennel data files can sit next to templates.** A `data.lua`/`data.tl`/`data.fnl` executes at load time and its globals bind into the template: functions become template funcs, variables become template data, Algernon-style. Caching and state pooling are later performance work. | Proposed |
@@ -219,7 +219,7 @@ What to borrow:
 - The expression-translator pattern (Go AST → template funcs).
 - Correct range emission and scope handling.
 - Import/extends/block inlining and the compile-to-source model.
-- Its tests as a sanity check for our B layer.
+- Its tests as a sanity check for our expression translator.
 
 What not to borrow:
 
@@ -230,7 +230,7 @@ optional backend, that is a small adapter package, not this fork's core.
 
 ---
 
-## 4. The target model (A now, B planned)
+## 4. The target model
 
 ### 4.1 What template authors write
 
@@ -238,20 +238,20 @@ optional backend, that is a small adapter package, not this fork's core.
 doctype html
 html(lang="en")
   head
-    title= .Title
+    title= Title
   body
-    h1= .Heading
+    h1= Heading
 
-    if .User.Anonymous
+    if User.Anonymous
       p Welcome, guest
     else
-      p Welcome back, #{.User.Name}
+      p Welcome back, #{User.Name}
 
     ul
-      each val, key in .Items
+      each val, key in Items
         li(data-key=key)= val
 
-    a(href=.URL) Link
+    a(href=URL) Link
 ```
 
 ### 4.2 What the compiler emits
@@ -262,47 +262,17 @@ html(lang="en")
 <body>
   <h1>{{ .Heading }}</h1>
   {{ if .User.Anonymous }}<p>Welcome, guest</p>{{ else }}<p>Welcome back, {{ .User.Name }}</p>{{ end }}
-  <ul>{{ range $key, $val := .Items }}<li data-key="{{ $key }}">{{ $val }}</li>{{ end }}</ul>
-  <a href="{{ .URL }}">Link</a>
+  <ul>{{ range $key, $val := .Items }}<li data-key="{{ print $key }}">{{ $val }}</li>{{ end }}</ul>
+  <a href="{{ print .URL }}">Link</a>
 </body></html>
 ```
 
 ### 4.3 Expression rules
 
-#### A (v1): Go template actions
-
-- A leading `.` means the template's root data: `.Title`, `.User.Name`.
-- `$name` means a Go template variable.
-- Function calls and pipelines use standard Go template syntax:
-  `{{ printf "%s (%d)" .Title .Count }}`, `{{ .Date | formatDate }}`.
-- Bare identifiers are **not** silently treated as data fields. They must be
-  a registered function or a declared variable.
-- Use Go template built-ins and helper funcs:
-  - `eq`, `ne`, `lt`, `le`, `gt`, `ge`
-  - `and`, `or`, `not`
-  - `len`, `index`, `slice`, `printf`, `print`
-  - added helpers where needed: `add`, `sub`, `mul`, `div`, `mod`, `ternary`,
-    `default`, `contains`, `hasPrefix`, `hasSuffix`
-- No JS operators. The parser does not try to interpret JavaScript.
-- Unescaped output is explicit, never a default: `!{expr}` and `!= expr`
-  emit `{{ safeHTML (...) }}`, which marks the value as `template.HTML`.
-  `#{expr}` and `= expr` keep html/template's contextual escaping. The
-  `safeHTML` helper is part of `jade.RuntimeFuncMap()` (decision-14), and the
-  emitted template needs that func map merged before it is parsed. In a
-  script/style context html/template still JS/CSS-escapes the value, and in an
-  attribute value it still applies attribute-context escaping. A quoted
-  attribute literal with `!=` is static author text and is emitted as written;
-  only dynamic attribute expressions are marked.
-- Dialect A does not translate JavaScript expressions: object/array literals,
-  JS operators, closures and statements are emitted as Go template actions and
-  rejected by `html/template` when it parses the result. They are not Pug
-  constructs in the v1 matrix; use Go data/funcs or dialect B.
-
-#### B (optional, implemented in TASK-8): Amber-style Go-expression translator
-
-B is an optional expression dialect layered on the same emitter. It is **not
-Lua and not JavaScript**. It is a Go-expression front end that translates to
-template funcs, following Amber's pattern:
+There is one expression language, implemented by the Go-expression translator
+and always on. It is **not Lua and not JavaScript**: it parses a documented Go
+expression subset and rewrites it to `html/template` source, following Amber's
+pattern.
 
 - Bare identifiers map to the data root (`Title` → `.Title`) or to a scoped
   variable when one is declared.
@@ -316,13 +286,24 @@ template funcs, following Amber's pattern:
   wrong output.
 - No arbitrary statements, closures, JavaScript truthiness/coercion, or
   `while`. Arithmetic and comparison follow Go semantics, not JS semantics.
-- B is an explicit dialect option, not a silent reinterpretation of A: in A
-  mode `Title` is a function name; in B mode it is `.Title`.
-- Selection is `jade.ParseDialect(..., jade.DialectB)` or
-  `jade.New(fsys, jade.WithDialect(jade.DialectB))`. A is the zero value and
-  the default everywhere. The helper surface is `jade.RuntimeFuncMap()`
-  (`safeHTML`, `add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), and
-  the full boundary is documented in [`docs/dialect-b.md`](docs/dialect-b.md).
+- Unsupported expressions are source-located diagnostics, never emitted
+  verbatim.
+- Function calls use the caller's `template.FuncMap`; a bare identifier is
+  always a data field, never an implicit function.
+- The helper surface is `jade.RuntimeFuncMap()` (`safeHTML`, `add`, `sub`,
+  `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), documented in
+  [`docs/compiler-api.md`](docs/compiler-api.md#expressions).
+- No JavaScript expression is translated: object/array literals, closures,
+  statements and JS operators are outside the subset and diagnosed.
+- Unescaped output is explicit, never a default: `!{expr}` and `!= expr`
+  emit `{{ safeHTML (...) }}`, which marks the value as `template.HTML`.
+  `#{expr}` and `= expr` keep html/template's contextual escaping. The
+  `safeHTML` helper is part of `jade.RuntimeFuncMap()` (decision-14), and the
+  emitted template needs that func map merged before it is parsed. In a
+  script/style context html/template still JS/CSS-escapes the value, and in an
+  attribute value it still applies attribute-context escaping. A quoted
+  attribute literal with `!=` is static author text and is emitted as written;
+  only dynamic attribute expressions are marked.
 
 ### 4.4 v1 support matrix
 
@@ -339,7 +320,7 @@ Lua L2/L3 work) that will add it.
 | void tags | yes | `img`, `input`, `br`, etc. |
 | `.class` / `#id` shorthand | restricted | literal form (`a.btn`, `#main`) only; interpolated shorthand (`a.foo-#{x}`) is not implemented |
 | literal attributes | yes | quoted strings and literal booleans; space separation works when the next token starts a new `name=` attribute, but a bare boolean may follow only a quoted literal value |
-| Go template attribute expressions | yes | `a(href=.URL)`, `input(value=.Name)` |
+| attribute expressions | yes | `a(href=URL)`, `input(value=Name)` |
 | conditional boolean attributes | restricted | literal `checked` / `checked=false` toggles presence; a dynamic expression renders its string value (`checked="true"`), not a conditional attribute |
 | attribute spread `&attributes(...)` | deferred | m-6 TASK-15; source-located diagnostic |
 | plain text and piped text | yes | |
@@ -348,7 +329,7 @@ Lua L2/L3 work) that will add it.
 | escaped interpolation `\#{expr}` | deferred | m-6 TASK-18; source-located diagnostic |
 | attribute-value interpolation | deferred | m-6 TASK-19; source-located diagnostic |
 | unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`, attribute-value interpolation deferred |
-| buffered code `= expr` | yes | Go template action; escaped |
+| buffered code `= expr` | yes | Go expression; escaped by html/template |
 | unescaped buffered `!= expr` | restricted | `safeHTML` (decision-14); raw in text, attribute context still escaped |
 | unbuffered code `- ...` | deferred | m-7 TASK-13 (Lua L2/L3); v1 source-located diagnostic |
 | `if` / `else if` / `else` | yes | direct mapping |
@@ -377,14 +358,11 @@ message for a fixture of every `deferred`/`rejected` row, including the linked
 m-6 or m-7 task ID. Adding, removing or reclassifying a row without that evidence
 fails the test.
 
-JavaScript expression syntax (object/array literals, `+`/`-`/`!`/`?:`,
-closures, statements) is not a Pug construct in this matrix and is not
-translated by A; see §4.3 for the boundary.
-
-This matrix describes **A**. B relaxes the expression rows: arithmetic,
-comparisons, boolean operators, a simple ternary, and bracket access via
-`index`/`slice` helpers become available through translation. B does not add
-`while`, arbitrary statements, or JS semantics.
+JavaScript expression syntax (object/array literals, closures, statements) is
+not a Pug construct in this matrix and is not translated; the Go-expression
+subset supports `+`/`-`/`!`/`?:` and bracket access through helpers. See §4.3
+for the boundary. The matrix does not add `while`, arbitrary statements, or JS
+semantics.
 
 ### 4.5 Semantics that need explicit documentation
 
@@ -461,25 +439,17 @@ Pug source
 Do not hardcode `{{ ... }}` into every node. Expressions are typed AST nodes:
 
 ```go
-type Dialect int
-
-const (
-    DialectGoTemplate Dialect = iota
-    DialectLua        // future
-)
-
 type Expr struct {
-    Source  string
-    Dialect Dialect
-    Line    int
-    Column  int
+    Source string
+    Line   int
+    Column int
 }
 ```
 
 The exact Go API is an implementation detail, but the invariant is not: the
 AST stores expression source and provenance, and a backend decides how to
-emit or evaluate it. That is what keeps the Lua path (L2/L3) from being a
-rewrite.
+emit or evaluate it. That is what keeps a future Lua backend (L2/L3) from
+being a rewrite.
 
 ### 5.3 Scope/binding pass
 
@@ -545,8 +515,8 @@ not a fork-specific hack.
 Every unsupported construct gets a real error, not silent mangling:
 
 ```text
-pages/home.pug:12:3: unbuffered JavaScript is not supported; use a Go
-template action (`- $x := .Value`) or move the logic into a Go/Lua function
+views/page.pug:3:5: unsupported expression "[]int{1, 2}": composite literals are not supported; pass data or call a helper function
+views/page.pug:2:3: unbuffered code is not supported; use a data field or a template function
 ```
 
 Never emit `{{ Error malformed each: ... }}` into the output as upstream does.
@@ -565,9 +535,8 @@ data files.
 | `if`/`unless`/`case`, `each`/`else`, mixins/blocks | yes | |
 | `include`, `extends`, `block`, `append`, `prepend` | yes | |
 | Scope/binding pass (`$` vars, mixin args, nesting) | yes | |
-| Expression dialect A (Go template actions) | yes | supplies funcs |
-| Expression dialect B (Amber-style translator) | yes | supplies app funcs |
-| B runtime helper funcs (e.g. `jade.RuntimeFuncMap`) | yes | merges them |
+| Expression translation (Go expressions -> template helpers) | yes | supplies app funcs |
+| Runtime helper funcs (e.g. `jade.RuntimeFuncMap`) | yes | merges them |
 | Emit `html/template` source | yes | parses/executes it |
 | FS-relative include/extends resolution | yes, over a given `fs.FS` | supplies the FS/overlay |
 | Source-mapped compiler diagnostics | yes | adds template/request context |
@@ -587,9 +556,9 @@ data files.
 Two consequences worth keeping straight:
 
 - The compiler does not need to know where `button_class` or `brand` comes
-  from. In B, `button_class(...)` is emitted as a function call and `brand`
-  as a data field. The consumer decides which data file supplied them and how
-  they merge.
+  from. `button_class(...)` is emitted as a function call and `brand` as a
+  data field. The consumer decides which data file supplied them and how they
+  merge.
 - A consumer adapter is thin: bind the compiler to the FS/root, merge
   `jade.RuntimeFuncMap`, expose `Preprocess`. No Pug parsing lives in the
   consumer.
@@ -662,34 +631,35 @@ This phase is tracked in the consumer repository, not in this fork backlog.
 **Done when:** hex builds and tests green with the fork; the theme fixture
 round-trips; no default theme is converted without a passing loop test.
 
-### Phase 3 — B: Amber-style expression translator (TASK-8, implemented)
+### Phase 3 — Go expression language (TASK-8 + TASK-21, implemented)
 
-B is an optional expression dialect that makes templates feel Pug-like without
-JavaScript. It landed in TASK-8 with the boundaries below.
+The compiler has one expression language that makes templates feel Pug-like
+without JavaScript. It landed in TASK-8 and became the only expression model
+in TASK-21 (decision-18).
 
-- Add a Go-expression parser/translator in the fork, using
+- Go-expression parser/translator in the fork, using
   `go/parser.ParseExpr` as Amber does.
-- Decide the B dialect: bare identifiers (Amber-like) vs `.`-prefixed
-expressions (A-like), or support both behind an explicit option. Do not
-silently mix them.
-- Translate operators to helper funcs: `+ - * / %`, comparisons, `&& || !`,
+- Bare identifiers resolve to the data root; `$name` stays a template
+  variable, so the model is unambiguous.
+- Operators translate to helper funcs: `+ - * / %`, comparisons, `&& || !`,
   unary `+ -`, parentheses, and a simple ternary.
-- Support selectors and calls. Decide index/slice support explicitly
-  (`items[0]`, `user["name"]`) via helpers or a clear diagnostic; never
-  silently emit wrong output.
-- Provide the helper funcs either as compiler-emitted built-ins or as a
-  documented `view.WithFuncs` set. Keep A output unchanged when B is off.
-- Keep expression failures source-located and non-panicking from the caller's
+- Selectors and calls work. Index/slice (`items[0]`, `user["name"]`) translate
+  through `index`/`slice`; anything outside the subset is a diagnostic, never
+  silently wrong output.
+- The helper funcs are the documented `jade.RuntimeFuncMap()` set.
+- Expression failures are source-located and non-panicking from the caller's
   perspective.
-- Use Amber's tests as inspiration and its translator as a reference; do not
-  copy its parser, global `FuncMap`, or panic-based error path.
-- Add execution tests for arithmetic, comparisons, boolean logic, ternary,
-  selectors, calls, and failure cases.
-- Document the A vs B dialect boundary and how a template selects it.
+- Amber's translator is a reference; its parser, global `FuncMap` and
+  panic-based error path are not copied.
+- Execution tests cover arithmetic, comparisons, boolean logic, ternary,
+  selectors, calls, index/slice, interpolation, attributes, control flow,
+  includes/extends, trusted output, and failure cases.
+- There is no alternative expression mode or consumer selection; the rules are
+  documented in `docs/compiler-api.md`.
 
-**Done when:** a B-mode page with arithmetic, comparisons, boolean logic, and
-a ternary compiles and renders correctly, A-mode behavior is unchanged, and
-the dialect is selectable explicitly.
+**Done when:** a page with arithmetic, comparisons, boolean logic, selectors,
+calls, index/slice and a ternary compiles and renders correctly, and every
+unsupported expression fails with a source-located diagnostic.
 
 ### Phase 4 — Lua capability bridge (L1)
 
@@ -722,7 +692,8 @@ expression evaluation with Lua calls.
 - Start with buffered expressions and attribute expressions only.
 - Define Lua truthiness, property access, table/array mapping, and error
   locations explicitly.
-- Benchmark against A before deciding whether it is worth it.
+- Benchmark against the current Go expression path before deciding whether it
+  is worth it.
 
 **Done when:** a decision is recorded — adopt, defer, or reject — with
 benchmarks and an escaping/error-handling report.
@@ -777,9 +748,9 @@ without that evidence.
 | Golden tests | Pug → `html/template` text, updated to valid output |
 | Execution tests | emitted source parses and renders with fixture data |
 | Escaping tests | text, attribute, URL, JS, CSS; trusted vs untrusted values |
-| B expression tests | arithmetic, comparisons, boolean logic, ternary, selectors/calls, Go semantics |
+| Expression tests | arithmetic, comparisons, boolean logic, ternary, selectors/calls, index/slice, Go semantics |
 | Frontend attribute tests | HTMX/Alpine/Tailwind names and values survive parsing and rendering |
-| Amber parity tests | B translation cases that overlap with Amber produce equivalent HTML |
+| Amber parity tests | translation cases that overlap with Amber produce equivalent HTML |
 | Integration tests | `hex/view/jade`, `hex/site/render`, a loop-bearing theme |
 | Fuzz tests | no panic/invalid output on arbitrary input |
 | Diagnostics tests | unsupported JS/while/`&attributes` fail with file:line |
@@ -795,15 +766,15 @@ that “looks right” can be unparseable.
 The long-term idea discussed was replacing Go template expressions with Lua.
 That is coherent if we treat Lua as the template scripting language — the way
 Blade uses PHP, ERB uses Ruby, and HEEx uses Elixir. It is not a small
-extension of A, so it is staged:
+extension of the current expression path, so it is staged:
 
-B is **not** a Lua level. It is the Go-expression layer between A and L1: B
-keeps `html/template` and Go semantics, but improves expression ergonomics.
+The Go expression language is **not** a Lua level. It keeps `html/template`
+and Go semantics, but improves expression ergonomics.
 
 | Level | What Lua owns | Renderer | Escaping | Status |
 |---|---|---|---|---|
-| **L0** | nothing | `html/template` | `html/template` | A now; B next |
-| **L1** | template funcs only | `html/template` | `html/template` | after A+B, hex-side |
+| **L0** | nothing | `html/template` | `html/template` | now |
+| **L1** | template funcs only | `html/template` | `html/template` | after L0, hex-side |
 | **L2** | expressions | `html/template` structure | `html/template` | exploratory |
 | **L3** | expressions + control flow + mixins | Go HTML writer | Go writer with explicit contexts | future spike |
 
@@ -819,8 +790,8 @@ Lua, Teal, and Fennel.
   stdlib tables and internal helpers.
 - Functions become template functions. Variables become template data. Do not
   wrap variables as zero-arg functions: Go's `FuncMap` is for functions only.
-- A template can then use `button_class($variant, $size)` and `brand` (or
-  `.brand` in A-style expressions) naturally.
+- A template can then use `button_class($variant, $size)` and `brand` (which
+  resolves to `.brand`) naturally.
 - Start with the direct implementation: load the data file and bind its
   globals. Caching compiled chunks and pooling Lua states are later
   performance work, not prerequisites for correctness.
@@ -835,7 +806,7 @@ to change the model.
 
 ### 8.2 Performance model (proposed)
 
-The runtime is not a chain of interpreters. Pug parsing, scope binding, B
+The runtime is not a chain of interpreters. Pug parsing, scope binding,
 expression translation, include/extends composition, data-file execution, and
 Teal/Fennel compilation all happen at boot or theme reload. Per request, the
 runtime is basically `html/template.Execute` plus whatever Go/Lua functions
@@ -844,7 +815,7 @@ the template calls.
 | Work | When it runs | Production expectation |
 |---|---|---|
 | Pug lex/parse/AST/scope | template load | once per template/theme |
-| B expression translation | template load | once per template/theme |
+| Expression translation | template load | once per template/theme |
 | includes/extends/mixins | template load | once per template/theme |
 | data file execution | template load/reload | once, then cache exported globals |
 | Teal/Fennel compile | template load/reload | once, then cache the chunk |
@@ -869,9 +840,9 @@ What is genuinely optional, and what is not:
   request under concurrency, it must land before production.
 - **Caching compiled Lua chunks** is mostly a reload-time optimisation; it is
   cheap to add and avoids recompiling unchanged data files.
-- **B helper funcs** are compile-time output but run per render. They use
-  reflection and allocations; measure representative pages. If a hot loop
-  calls them heavily, precompute in Go or use A-style expressions.
+- **Expression helper funcs** are compile-time output but run per render.
+  They use reflection and allocations; measure representative pages. If a hot
+  loop calls them heavily, precompute in Go.
 
 The only likely performance surprises are misuse of the Lua VM, doing compile
 work per request, or calling Lua for trivial formatting inside large loops.
@@ -887,8 +858,9 @@ must be treated like a mini templating engine: explicit contexts, an XSS test
 corpus, URL scheme filtering, CSS/JS escaping rules, and a clear `raw` escape
 hatch. That is the price of getting Lua `while` and full Lua expressions.
 
-Do not build L2/L3 before L1. B is part of the Go path and should land before
-L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
+Do not build L2/L3 before L1. The Go expression language is part of the Go
+path. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not
+rewrites.
 
 ---
 
@@ -922,7 +894,7 @@ supported v1 compiler.
 3. **Default theme:** does TASK-61 convert docs/wiki, examples/wiki, or both,
    and does decision-9's “default stays html/template” clause get superseded
    or merely amended?
-4. **Lua dialect (L2/L3):** property access, truthiness, table/array mapping,
+4. **Lua expression model (L2/L3):** property access, truthiness, table/array mapping,
    error locations, and whether authors write Lua or a Pug-like Lua subset.
 5. **Third-party themes:** if templates become Lua programs, are external
    themes in scope? If so, sandboxing (decision-6/TASK-86) becomes a
@@ -941,13 +913,13 @@ supported v1 compiler.
 
 ## 11. Risks
 
-- **Escaping:** A inherits `html/template`'s safety. L3 does not; its Go
-  writer is security-critical and needs an XSS corpus.
+- **Escaping:** the compiler inherits `html/template`'s safety. L3 does not;
+  its Go writer is security-critical and needs an XSS corpus.
 - **Trusted output:** `!{}` and `!=` call `safeHTML` and bypass HTML text
   escaping by design (decision-14). Reviewers must treat those forms as
   trusted app code; attribute and script/style contexts remain
   context-escaped, but the text-context marker is deliberate.
-- **Scope rewriting:** nested loops, mixins, and raw Go template actions are
+- **Expression translation:** nested loops, mixins and expression rewriting are
   where subtle bugs live. Execution tests are mandatory.
 - **Filesystem resolution:** includes/extends across `embed.FS` and theme
   overlays can become ambiguous. Define precedence before implementing.
@@ -964,14 +936,14 @@ supported v1 compiler.
   first working version, but data-file caching and Lua state pooling become
   production gates once Lua functions are on the request path. Do not confuse
   “can work without it” with “safe to ship without it.”
-- **B semantics:** expression translation reintroduces type/coercion
-  questions. B must use Go semantics, not JavaScript semantics, and must fail
+- **Expression semantics:** expression translation reintroduces type/coercion
+  questions. It must use Go semantics, not JavaScript semantics, and must fail
   loudly on unsupported expressions.
 - **Client attribute parsing:** Alpine (`@click`, `:class`, `x-on:`), HTMX
   (`hx-on::`), and Tailwind arbitrary values can break a naive attribute
   lexer. Test them before hex adoption.
 - **Lua temptation:** L3 is powerful but expensive. Do not let it block the
-  loop fix, B, and hex adoption.
+  loop fix, the expression language, and hex adoption.
 - **Test migration:** upstream `.tpl` fixtures encode broken output. Updating
   them is part of the work, not a regression.
 
@@ -983,8 +955,6 @@ supported v1 compiler.
 
 - [`docs/decision-map.md`](docs/decision-map.md) — fork decision IDs, PLAN
   mapping, statuses and grooming questions.
-- [`docs/dialect-b.md`](docs/dialect-b.md) — dialect B selection, translation
-  table, `RuntimeFuncMap`, Go semantics and unsupported expressions.
 - [`docs/compiler-api.md`](docs/compiler-api.md) — public compiler API, error
   behavior, include policy and the compiler-only boundary.
 - `README.md` — fork scope, status, usage, and non-goals.

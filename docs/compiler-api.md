@@ -23,17 +23,13 @@ func Parse(fname string, text []byte) (string, error)
 // preprocessor hook expects.
 func Preprocess(name string, source []byte) (string, error)
 
-// ParseDialect compiles one source string with an explicitly selected
-// expression dialect. Parse is ParseDialect(name, source, DialectA).
-func ParseDialect(name string, source []byte, dialect Dialect) (string, error)
-
 // SafeHTML marks a value as trusted HTML for Pug's unescaped output forms
 // (!{expr} and != expr); it returns template.HTML (decision-14).
 func SafeHTML(v any) template.HTML
 
 // RuntimeFuncMap returns the compiler helpers emitted source relies on. It
-// includes safeHTML (needed by A templates that use !{} or !=) and the dialect
-// B helpers (add, sub, mul, div, mod, neg, pos, ternary), as a fresh
+// includes safeHTML (needed by templates that use !{} or !=) and the
+// expression helpers (add, sub, mul, div, mod, neg, pos, ternary), as a fresh
 // template.FuncMap for the caller to merge with app funcs before parsing
 // emitted source.
 func RuntimeFuncMap() template.FuncMap
@@ -60,9 +56,6 @@ func New(fsys fs.FS, opts ...Option) *Compiler
 
 // WithDir scopes template names and include resolution to a subtree of fsys.
 func WithDir(dir string) Option
-
-// WithDialect selects DialectA (default) or DialectB. B is never inferred.
-func WithDialect(dialect Dialect) Option
 
 // Compile compiles one template, resolving includes/extends through fsys.
 func (c *Compiler) Compile(name string, source []byte) (string, error)
@@ -93,54 +86,174 @@ Requirements:
   filesystem.
 - `New` replaces the old upstream `New(name string) *tree` constructor, which
   was never a documented API. `Parse` remains the standalone entry point.
-- The optional B dialect is selected explicitly; A-mode output is unchanged
-  when B is off. `DialectA` is the zero value and the only dialect the
-  package-level `Parse`/`Preprocess` use; `New` without `WithDialect` uses A.
-  A `Dialect` value the compiler does not implement is a `*jade.Error`, never a
-  silent fallback to A.
 - `RuntimeFuncMap` is required when emitted source uses compiler helpers:
   merge it with app funcs before parsing the emitted template. A consumer may
   deliberately override a helper name; the compiler does not mutate a shared
   map.
 
-## Expression dialects
+## Expressions
 
-```go
-type Dialect int
-
-const (
-	DialectA Dialect = iota // default: Go template actions
-	DialectB                // optional Go-expression subset
-)
-```
-
-### A (default)
-
-Go template actions:
+There is one expression language: a documented Go-expression subset translated
+to `html/template` source. It is not JavaScript and it does not add JavaScript
+semantics, closures, statements, code generation or `while`. The compiler
+translates the documented subset to `html/template` function calls, so
+`html/template` still parses, escapes and executes the result. There is no
+alternative expression mode, no consumer selection and no configuration knob.
 
 ```pug
-h1= .Title
-if .User.Anonymous
-  p Welcome, guest
-each val, key in .Items
+h1= Title
+p Welcome, #{User.Name}
+if Count > 2 && Enabled
+  p many
+each val, key in Items
   li(data-key=key)= val
+a(href=Settings["Home"] title=Count > 2 ? "many" : "few")= Upper(User.Name)
 ```
 
-`#{}` / `=` stay contextually escaped by `html/template`. The supported Pug
-subset and deferred constructs are in [`PLAN.md`](../PLAN.md) §4.4.
+### Translation
 
-### B (explicit)
+| Source | Emitted template expression |
+|---|---|
+| `Title` | `.Title` |
+| `User.Name` | `.User.Name` |
+| `$item` | `$item` (a template variable, unchanged) |
+| `item` inside `each item in Items` | `$item` (the bound loop variable) |
+| `Count + 1` | `(add .Count 1)` |
+| `Count - 1` | `(sub .Count 1)` |
+| `Count * 2` | `(mul .Count 2)` |
+| `Count / 2` | `(div .Count 2)` |
+| `Count % 2` | `(mod .Count 2)` |
+| `-Count` / `+Count` | `(neg .Count)` / `(pos .Count)` |
+| `Count >= 2` | `(ge .Count 2)` |
+| `Enabled && !Hidden` | `(and .Enabled (not .Hidden))` |
+| `Hidden || Enabled` | `(or .Hidden .Enabled)` |
+| `Count > 2 ? "many" : "few"` | `(ternary (gt .Count 2) "many" "few")` |
+| `Items[0]` | `(index .Items 0)` |
+| `Settings["Theme"]` | `(index .Settings "Theme")` |
+| `Items[1:3]` | `(slice .Items 1 3)` |
+| `Items[1:]` | `(slice .Items 1)` |
+| `Items[:2]` | `(slice .Items 0 2)` |
+| `Upper(User.Name)` | `(Upper .User.Name)` |
+| `User.Greeting("Hello")` | `(.User.Greeting "Hello")` |
 
-B is an optional Go-expression front end translated to template funcs. It is
-not JavaScript. Bare identifiers resolve to the data root, `$name` remains a
-template variable, and operators translate to helpers. It supports arithmetic
-(`+ - * / %`), comparisons, boolean logic, unary operators, parentheses,
-selectors, calls, a simple ternary, and bracket access through `index`/`slice`.
-Closures, statements, JavaScript semantics, and other unsupported expressions
-are source-located diagnostics. See [`dialect-b.md`](dialect-b.md).
+Parentheses group as they do in Go: `(2 + 3) * 4` emits
+`(mul ((add 2 3)) 4)`. A ternary is supported at the top level of an
+expression, in a parenthesised expression, and in either branch of another
+ternary. A ternary nested inside another operator (`1 + (a ? b : c)`) is a
+diagnostic, not silently wrong output.
 
-Select B with `jade.ParseDialect(..., jade.DialectB)` or
-`jade.New(fsys, jade.WithDialect(jade.DialectB))`.
+Bare identifiers map to the data root (`Title` -> `.Title`). Identifiers bound
+by `each` and mixin parameters map to their `$` template variables. `$name` is
+always left as a template variable and is never reinterpreted as a data field.
+Inside `each`, Go's `range` rebinds dot to the current element, so write
+`$.Root` when the template root is needed from inside a loop.
+
+Mixin block content follows the same rules: content passed to a `block`
+placeholder is translated where it is written, even though it is emitted at the
+placeholder.
+
+### Runtime funcs
+
+Emitted source needs the compiler helpers registered before it is parsed:
+
+```go
+tmpl := template.New(name).
+    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary
+    Funcs(appFuncs)               // Upper, button_class, ...
+
+tmpl, err := tmpl.Parse(compiled)
+```
+
+`RuntimeFuncMap()` returns a fresh `template.FuncMap` on every call, so a
+caller can add to or override it without affecting another template set.
+Comparisons and boolean logic use the `html/template` built-ins (`eq`, `ne`,
+`lt`, `le`, `gt`, `ge`, `and`, `or`, `not`), and bracket access uses the
+built-ins `index` and `slice`, so those are not duplicated in the map.
+
+### Attributes
+
+A single- or double-quoted attribute value is a Pug attribute literal and is
+never parsed or translated, so HTMX, Alpine and Tailwind values keep their
+quotes, braces, brackets, colons, regexps and Windows paths verbatim
+(decision-15):
+
+```pug
+a(href="C:\Users\jorb" @click="re = /\d+/g" :class="open ? 'a' : 'b'") link
+```
+
+Pug class shorthand and repeated attributes are merged by the parser before
+emission. Each merged fragment is translated: an all-literal merge stays one
+literal (`div.foo.bar` -> `class="foo bar"`), while an expression fragment is
+joined with the `print` built-in (`div.foo(class=Base)` ->
+`class="{{ print (print "foo" " " .Base) }}"`).
+
+Backtick attribute values are Go raw strings, not `${...}` interpolation: use
+string concatenation or a helper function instead.
+
+### Composed templates
+
+Included and extended files are compiled in the same language, so an expression
+diagnostic raised inside one of those files names that file and its own line and
+column, not the page that pulled it in.
+
+### Go semantics, not JavaScript
+
+- Numbers keep their Go dynamic types. Operands must have the same type:
+  `int64` and `int` do not mix, and `int` and `float64` do not mix. `Price * 2`
+  is a mismatch when `Price` is `float64`; write `Price * 2.0`. This mirrors
+  Go's typed arithmetic instead of JavaScript coercion. (Go's untyped
+  constants are typed by html/template before a helper sees them.)
+- Integer `/` truncates, integer `%` is a remainder, and integer division or
+  modulo by zero is an execution error.
+- `%` is not defined for floats. `-` on an unsigned value wraps, as it does in
+  Go.
+- String `+` concatenates. No other arithmetic operator accepts strings.
+- `&&`, `||` and `!` use `html/template` truthiness and short-circuiting
+  (`PLAN.md` §4.5), not JavaScript truthiness. They are the template `and`,
+  `or` and `not` built-ins, so `&&`/`||` return an operand rather than a typed
+  Go bool and accept non-boolean operands. Use a comparison when a typed bool
+  or a strict check is required.
+- The ternary condition must be a Go `bool`; a non-boolean value is an
+  execution error. A ternary is an ordinary function call, so both branches are
+  evaluated before the helper chooses one: keep error-free, side-effect-free
+  expressions in both branches.
+- Functions are named funcs in the template `FuncMap`. A call is a function
+  call, never an implicit data field: `button_class(...)` is a func and
+  `brand` is `.brand`. Type conversions such as `int(Count)` are calls too;
+  there is no conversion syntax, so they fail unless the caller registers such
+  a func.
+- Single-quoted values are Pug string literals and are converted to Go string
+  literals. Double-quoted and backtick literals follow Go syntax. Rune literals
+  are not supported. A bare `nil` is accepted as an operand (for example
+  `X == nil`) but is not a useful standalone value; rendering it is an
+  execution error.
+
+### Unsupported expressions
+
+An expression outside the subset fails compilation with a source-located
+`*jade.Error` (file, line, column) and returns no template source:
+
+- closures and function literals;
+- statements or assignments (`value := 1`);
+- composite literals (`[]int{1, 2}`), map/struct/interface type expressions,
+  pointers and type assertions;
+- selectors on a literal or predeclared value (`"abc".Len`, `true.Name`);
+- variadic call spreads (`f(xs...)`) and three-index slicing (`a[1:2:3]`);
+- JavaScript operators and semantics, `while`, and arbitrary code execution.
+
+Index and slice expressions are **supported** through `index`/`slice`; they are
+not rejected and are never emitted as invalid Go template syntax.
+
+Example diagnostic:
+
+```text
+views/page.pug:3:5: unsupported expression "[]int{1, 2}": composite literals are not supported; pass data or call a helper function
+```
+
+The executable fixtures under `testdata/expressions` cover operators,
+selectors, calls, index/slice, ternary, interpolation, attributes, `each`,
+mixins, includes/extends, trusted output and diagnostics; `case` coverage lives
+in `testdata/matrix/case.pug` and `jade_case_test.go`.
 
 ## `case` / `when` / `default`
 
@@ -149,7 +262,7 @@ chain over one captured value and `html/template` selects the branch when the
 template executes:
 
 ```pug
-case .Status
+case Status
   when 'draft'
     p Draft
   when 'live'
@@ -175,13 +288,11 @@ Semantics:
 - `default` is optional, exactly as in Pug. A case without a default renders
   nothing when no `when` matches; it does not fall through to surrounding
   markup.
-- `when` values are expressions in the active dialect: Go template operands in
-  A (single-quoted values are Pug strings), the Go-expression subset in B. They
-  resolve `each` and mixin variables through the binding pass, and a nested
-  `case` inherits the enclosing scope. As everywhere in dialect A, a case head
-  or `when` value is emitted as a template action and is not syntax-checked by
-  the compiler: a malformed A expression (`when 1 2`) is rejected by
-  `html/template` when it parses the emitted source, not at compile time.
+- `when` values are expressions in the one expression language (single-quoted
+  values are Pug strings). They resolve `each` and mixin variables through the
+  binding pass, and a nested `case` inherits the enclosing scope. A malformed
+  case head or `when` value outside the supported subset is a compile-time
+  diagnostic with the `when` line.
 - Because the case expression is untyped at compile time, equality is checked
   when the template executes: a case value that is not comparable with a `when`
   value (for example a slice, or an `int` against a string) is an
@@ -253,23 +364,19 @@ Semantics:
   does not leak into later caller content. Declarations made *inside* the block
   (a nested mixin's parameters) also avoid the enclosing mixin's parameter
   variables, so an inlined block cannot shadow a parameter the rest of the body
-  still uses. Like any Pug expression, the block content follows the selected
-  dialect (A or B).
+  still uses. Like any Pug expression, the block content is translated with the
+  single expression language.
 - Bare `block` is only the mixin placeholder inside a mixin definition. Outside
   one it is a diagnostic (a template-inheritance block needs a name), as are a
-  `block` presence test outside a mixin, a bare `block` operand inside a mixin
-  definition (`= block`, `div(title=block)`, `each x in block`, `case block`,
-  `when block`, `+inner(block)`), a named template-inheritance block declared
-  inside a mixin definition, `else if block`, and the `else if` shape above.
-  Every malformed use inside a mixin definition or its block content is a
-  source-located `*jade.Error` with no emitted source. Dialect B is the
-  exception the other way: there a bare `block` operand is an ordinary data
-  identifier (`= block` reads `.block`), because B maps bare identifiers to the
-  data root; only `if block` / `unless block` keep their presence meaning, and
-  only when `block` is not a declared binding. A `block` operand in a template-level
-  (non-mixin) dialect A expression is ordinary expression text, like any other
-  identifier, and is left for `html/template` to resolve (for example a
-  consumer-registered function named `block`).
+  `block` presence test outside a mixin, a named template-inheritance block
+  declared inside a mixin definition, `else if block`, and the `else if` shape
+  above. Every malformed use is a source-located `*jade.Error` with no emitted
+  source. Only the statement forms are placeholders: a bare `block` operand
+  (`= block`, `div(title=block)`, `each x in block`, `case block`,
+  `when block`, `+inner(block)`) is an ordinary data identifier, because bare
+  identifiers map to the data root, so `= block` reads `.block`. `if block` /
+  `unless block` keep their presence meaning, and only when `block` is not a
+  declared binding.
 
 The matrix row is proven by `testdata/matrix/mixin-block.pug` (executed by
 `jade_matrix_test.go`) plus `jade_mixin_block_test.go`; no runtime helper and no
@@ -323,9 +430,8 @@ The compiler passes them through and never evaluates client JavaScript:
   author wrote. The `!=` form is emitted without it;
 - such a value is emitted as attribute text, not converted into a
   `{{ print ... }}` action, so client expressions are never parsed, translated,
-  or evaluated by the compiler. As everywhere in dialect A, the emitted text is
-  template source: a value that literally contains `{{ ... }}` is a template
-  action;
+  or evaluated by the compiler. The emitted text is template source: a value
+  that literally contains `{{ ... }}` is a template action;
 - a quoted value containing `#{...}` or `!{...}` is attribute-value
   interpolation, deferred to m-6 TASK-19 and diagnosed;
 - `testdata/frontend/interop.pug` is the executable fixture.
@@ -360,12 +466,13 @@ The public surface is exercised through the package's exported API in
 
 - `TestPublicAPIParseAndPreprocess` — `Parse`/`Preprocess` equivalence,
   execution, and OS-filesystem include resolution;
-- `TestPublicAPIParseDialect` — A/B selection, `RuntimeFuncMap` execution and
-  unknown-dialect diagnostics;
+- `TestPublicAPIExpressionModel` — the single expression language on `Parse`,
+  `Preprocess`, `Compile` and `Compiler.Preprocess`, with `RuntimeFuncMap`
+  execution;
 - `TestPublicAPISafeHTML` — the marker, the `RuntimeFuncMap` helper and the
   escaped/unescaped boundary;
-- `TestPublicAPICompiler` — `New`, `WithDir`, `WithDialect`, `Compile`, `.pug`
-  includes and raw includes;
+- `TestPublicAPICompiler` — `New`, `WithDir`, `Compile`, `.pug` includes and
+  raw includes;
 - `TestPublicAPIErrors` — source-located `*jade.Error` values, wrapped
   `fs.ErrNotExist` and the include extension policy;
 - `TestPublicAPIRuntimeFuncMap` — documented helpers, fresh maps and app-func
@@ -374,7 +481,7 @@ The public surface is exercised through the package's exported API in
 Every positive-path test that emits source parses it with stdlib
 `html/template` and executes it; the error-path test asserts that a failed
 compile returns no source. The fixture tests under `testdata/` add the full Pug
-subset, frontend attribute and dialect coverage; see `README.md` for the
+subset, frontend attribute and expression coverage; see `README.md` for the
 fixture command.
 
 ## Consumer responsibilities
@@ -398,5 +505,4 @@ result with stdlib `html/template`, and execute it with fixture data.
 - Design and support matrix: [`PLAN.md`](../PLAN.md)
 - Fixture suite: [`README.md`](../README.md#executable-fixture-suite)
 - Decision map: [`decision-map.md`](decision-map.md)
-- Dialect B: [`dialect-b.md`](dialect-b.md)
 - Backlog: `backlog/`

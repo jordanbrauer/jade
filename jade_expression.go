@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Dialect B is a Go-expression front end, not JavaScript. The translator
+// The expression translator is a Go-expression front end, not JavaScript. It
 // parses the documented subset with go/parser.ParseExpr and rewrites it to
 // html/template function calls:
 //
@@ -23,11 +23,11 @@ import (
 // variable. Unsupported Go expressions are diagnostics, never silently wrong
 // output.
 
-// bBinaryOps maps the Go operators dialect B supports to the template
+// binaryOps maps the Go operators the translator supports to the template
 // functions that implement them. Comparisons and boolean logic use the
 // html/template built-ins (eq/ne/lt/le/gt/ge/and/or) so short-circuiting and
 // truthiness stay Go template semantics rather than JavaScript semantics.
-var bBinaryOps = map[token.Token]string{
+var binaryOps = map[token.Token]string{
 	token.ADD: "add",
 	token.SUB: "sub",
 	token.MUL: "mul",
@@ -45,18 +45,18 @@ var bBinaryOps = map[token.Token]string{
 	token.LOR:  "or",
 }
 
-// bTranslator translates one dialect B expression. It carries only the scope
-// chain; per-expression parsing state lives in bParse.
-type bTranslator struct{ scope *scope }
+// expressionTranslator translates one expression. It carries only the scope
+// chain; per-expression parsing state lives in expressionParse.
+type expressionTranslator struct{ scope *scope }
 
-// translateB translates src to html/template expression text. It returns an
-// error for any expression outside the documented subset.
-func translateB(src string, s *scope) (string, error) {
-	tr := &bTranslator{scope: s}
+// translateExpression translates src to html/template expression text. It
+// returns an error for any expression outside the documented subset.
+func translateExpression(src string, s *scope) (string, error) {
+	tr := &expressionTranslator{scope: s}
 	return tr.expr(strings.TrimSpace(src))
 }
 
-func (tr *bTranslator) expr(src string) (string, error) {
+func (tr *expressionTranslator) expr(src string) (string, error) {
 	if src == "" {
 		return "", fmt.Errorf("empty expression")
 	}
@@ -93,8 +93,8 @@ func (tr *bTranslator) expr(src string) (string, error) {
 		}
 	}
 
-	p := &bParse{scope: tr.scope, vars: map[string]string{}}
-	normalized, err := normalizeBQuotes(src)
+	p := &expressionParse{scope: tr.scope, vars: map[string]string{}}
+	normalized, err := normalizeQuotes(src)
 	if err != nil {
 		return "", err
 	}
@@ -109,10 +109,10 @@ func (tr *bTranslator) expr(src string) (string, error) {
 	return p.node(node)
 }
 
-// bParse holds the state for one parsed expression: the placeholder names that
+// expressionParse holds the state for one parsed expression: the placeholder names that
 // stand in for `$var` spellings go/parser cannot read, and the scope used to
 // resolve bare identifiers.
-type bParse struct {
+type expressionParse struct {
 	scope  *scope
 	prefix string            // identifier prefix used for $var placeholders
 	vars   map[string]string // placeholder -> original $var spelling
@@ -121,8 +121,8 @@ type bParse struct {
 // rewriteVars replaces `$name` and `$` with valid Go identifiers before
 // go/parser runs. The placeholders are translated back by ident, so `$name`
 // stays a template variable and is never treated as a data field.
-func (p *bParse) rewriteVars(src string) (string, error) {
-	prefix := "__jadeBExprVar"
+func (p *expressionParse) rewriteVars(src string) (string, error) {
+	prefix := "__jadeExprVar"
 	for strings.Contains(src, prefix) {
 		prefix += "_"
 	}
@@ -165,14 +165,14 @@ func (p *bParse) rewriteVars(src string) (string, error) {
 	return b.String(), nil
 }
 
-func (p *bParse) placeholder(name string) string {
+func (p *expressionParse) placeholder(name string) string {
 	ph := p.prefix + strconv.Itoa(len(p.vars))
 	p.vars[ph] = name
 	return ph
 }
 
 // node translates one Go AST expression node.
-func (p *bParse) node(n ast.Expr) (string, error) {
+func (p *expressionParse) node(n ast.Expr) (string, error) {
 	switch v := n.(type) {
 	case *ast.ParenExpr:
 		s, err := p.node(v.X)
@@ -201,16 +201,16 @@ func (p *bParse) node(n ast.Expr) (string, error) {
 		case "true", "false", "nil":
 			return v.Name, nil
 		}
-		// A bare identifier is the data root, exactly like `.Name` in dialect
-		// A. Bound loop/mixin names are not bare: the scope maps them to a
-		// `$var` through the placeholder path above.
+		// A bare identifier is the data root (`Name` -> `.Name`). Bound
+		// loop/mixin names are not bare: the scope maps them to a `$var`
+		// through the placeholder path above.
 		if v, ok := p.scope.resolve(v.Name); ok {
 			return v, nil
 		}
 		return "." + v.Name, nil
 
 	case *ast.SelectorExpr:
-		if isBConstant(v.X) {
+		if isConstant(v.X) {
 			return "", fmt.Errorf("selector on a literal or predeclared value is not supported")
 		}
 		x, err := p.node(v.X)
@@ -239,7 +239,7 @@ func (p *bParse) node(n ast.Expr) (string, error) {
 		}
 
 	case *ast.BinaryExpr:
-		helper, ok := bBinaryOps[v.Op]
+		helper, ok := binaryOps[v.Op]
 		if !ok {
 			return "", fmt.Errorf("operator %s is not supported", v.Op)
 		}
@@ -291,15 +291,15 @@ func (p *bParse) node(n ast.Expr) (string, error) {
 	}
 }
 
-// isBConstant reports whether n is a literal or a predeclared identifier, so a
+// isConstant reports whether n is a literal or a predeclared identifier, so a
 // selector such as `"abc".Len` or `true.Name` is diagnosed instead of emitted
 // as template syntax html/template cannot parse.
-func isBConstant(n ast.Expr) bool {
+func isConstant(n ast.Expr) bool {
 	switch v := n.(type) {
 	case *ast.BasicLit:
 		return true
 	case *ast.ParenExpr:
-		return isBConstant(v.X)
+		return isConstant(v.X)
 	case *ast.Ident:
 		return v.Name == "true" || v.Name == "false" || v.Name == "nil"
 	}
@@ -309,7 +309,7 @@ func isBConstant(n ast.Expr) bool {
 // call translates a function or method call to template call syntax. A named
 // function is a template function (`Upper(...)` -> `Upper .Name`); a selector
 // call keeps the receiver (`User.Greeting(...)` -> `.User.Greeting "Hello"`).
-func (p *bParse) call(v *ast.CallExpr) (string, error) {
+func (p *expressionParse) call(v *ast.CallExpr) (string, error) {
 	if v.Ellipsis.IsValid() {
 		return "", fmt.Errorf("variadic call spreads (...) are not supported")
 	}
@@ -358,7 +358,7 @@ func (p *bParse) call(v *ast.CallExpr) (string, error) {
 //	a[1:]  -> (slice a 1)
 //	a[:2]  -> (slice a 0 2)
 //	a[1:2] -> (slice a 1 2)
-func (p *bParse) slice(v *ast.SliceExpr) (string, error) {
+func (p *expressionParse) slice(v *ast.SliceExpr) (string, error) {
 	if v.Slice3 {
 		return "", fmt.Errorf("three-index slicing is not supported")
 	}
@@ -396,12 +396,12 @@ func (p *bParse) slice(v *ast.SliceExpr) (string, error) {
 	return "(" + strings.Join(parts, " ") + ")", nil
 }
 
-// normalizeBQuotes rewrites single-quoted Pug string literals to Go double
+// normalizeQuotes rewrites single-quoted Pug string literals to Go double
 // quoted string literals. Pug attributes use single quotes for string values;
-// Go reads a single-quoted literal as a rune, which dialect B does not
-// support. Only the delimiter backslash is decoded, matching attribute
+// Go reads a single-quoted literal as a rune, which this expression language
+// does not support. Only the delimiter backslash is decoded, matching attribute
 // literal semantics, so other backslashes survive for the value itself.
-func normalizeBQuotes(src string) (string, error) {
+func normalizeQuotes(src string) (string, error) {
 	var b strings.Builder
 	b.Grow(len(src))
 	for i := 0; i < len(src); {

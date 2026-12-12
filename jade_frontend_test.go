@@ -10,8 +10,8 @@ import (
 
 // frontendFixture is the decision-15 fixture: HTMX, Alpine and Tailwind
 // attributes in the forms real themes use. It is executed with this data so the
-// dialect A expression attribute on #expression still renders next to the
-// opaque client-side values.
+// dynamic expression attribute on #expression still renders next to the opaque
+// client-side values.
 const frontendFixture = "frontend/interop.pug"
 
 var frontendData = map[string]any{"URL": "/items/1", "Class": "link"}
@@ -158,7 +158,7 @@ func TestFrontendAttributeInterop(t *testing.T) {
 	}
 
 	// Client-side JavaScript stays static text: the only template actions in
-	// the emitted source are the two dialect A expression attributes on
+	// the emitted source are the two dynamic expression attributes on
 	// #expression. Any evaluation or translation of an HTMX/Alpine/Tailwind
 	// value would add an action here.
 	if n := strings.Count(emitted, "{{"); n != 2 {

@@ -24,7 +24,7 @@ func TestParseDiagnostics(t *testing.T) {
 	}{
 		{
 			name:     "unsupported-while",
-			source:   "ul\n  while .N < 4\n    li x\n",
+			source:   "ul\n  while N < 4\n    li x\n",
 			wantLine: 2,
 			wantCol:  9,
 			wantMsg:  "while is not supported; use each ... in ... for iteration",
@@ -47,42 +47,42 @@ func TestParseDiagnostics(t *testing.T) {
 		},
 		{
 			name:     "case-without-when",
-			source:   "case .N\n  default\n    p a\n",
+			source:   "case N\n  default\n    p a\n",
 			wantLine: 1,
 			wantCol:  6,
 			wantMsg:  "case needs at least one when branch",
 		},
 		{
 			name:     "case-body-is-not-a-branch",
-			source:   "case .N\n  p x\n",
+			source:   "case N\n  p x\n",
 			wantLine: 2,
 			wantCol:  3,
 			wantMsg:  "case body must be a when or default branch",
 		},
 		{
 			name:     "case-when-without-value",
-			source:   "case .N\n  when\n    p x\n",
+			source:   "case N\n  when\n    p x\n",
 			wantLine: 2,
 			wantCol:  7,
 			wantMsg:  "when is missing a value",
 		},
 		{
 			name:     "case-when-multiple-values",
-			source:   "case .N\n  when 1, 2\n    p x\n",
+			source:   "case N\n  when 1, 2\n    p x\n",
 			wantLine: 2,
 			wantCol:  8,
 			wantMsg:  "multiple when values are not supported",
 		},
 		{
 			name:     "case-when-after-default",
-			source:   "case .N\n  when 1\n    p a\n  default\n    p b\n  when 2\n    p c\n",
+			source:   "case N\n  when 1\n    p a\n  default\n    p b\n  when 2\n    p c\n",
 			wantLine: 6,
 			wantCol:  8,
 			wantMsg:  "when after default is unreachable",
 		},
 		{
 			name:     "case-duplicate-default",
-			source:   "case .N\n  when 1\n    p a\n  default\n    p b\n  default\n    p c\n",
+			source:   "case N\n  when 1\n    p a\n  default\n    p b\n  default\n    p c\n",
 			wantLine: 6,
 			wantCol:  3,
 			wantMsg:  "duplicate default branch in case block",
@@ -98,7 +98,7 @@ func TestParseDiagnostics(t *testing.T) {
 			// A lexer error inside a case body is reported as itself instead of
 			// being masked by the case-body shape diagnostic.
 			name:     "case-body-indentation",
-			source:   "case .N\n    when 1\n  default\n    p x\n",
+			source:   "case N\n    when 1\n  default\n    p x\n",
 			wantLine: 3,
 			wantCol:  3,
 			wantMsg:  "inconsistent indentation: 2 space(s) does not continue an enclosing line",
@@ -107,35 +107,35 @@ func TestParseDiagnostics(t *testing.T) {
 			// A lexer error at a branch depth is reported as itself; without the
 			// itemError arm it would be mislabelled as a case-body shape error.
 			name:     "case-branch-level-lexer-error",
-			source:   "case .N\n  when 1\n    p a\n  = \n",
+			source:   "case N\n  when 1\n    p a\n  = \n",
 			wantLine: 4,
 			wantCol:  5,
 			wantMsg:  "buffered code is missing an expression",
 		},
 		{
 			name:     "case-comment-between-branches",
-			source:   "case .N\n  when 1\n    p a\n  // note\n  when 2\n    p b\n",
+			source:   "case N\n  when 1\n    p a\n  // note\n  when 2\n    p b\n",
 			wantLine: 4,
 			wantCol:  5,
 			wantMsg:  "a comment cannot appear directly inside a case block",
 		},
 		{
 			name:     "unsupported-attr-spread",
-			source:   "a#x(href='/')&attributes(.A)\n",
+			source:   "a#x(href='/')&attributes(A)\n",
 			wantLine: 1,
 			wantCol:  14,
 			wantMsg:  "&attributes is not supported",
 		},
 		{
 			name:     "unsupported-filter",
-			source:   ":go:func(a string) x\nh1= .T\n",
+			source:   ":go:func(a string) x\nh1= T\n",
 			wantLine: 1,
 			wantCol:  2,
 			wantMsg:  ":go filter is not supported",
 		},
 		{
 			name:     "unsupported-unbuffered-code",
-			source:   "h1= .T\n- $x := 1\n",
+			source:   "h1= T\n- $x := 1\n",
 			wantLine: 2,
 			wantCol:  3,
 			wantMsg:  "unbuffered code is not supported",
@@ -163,7 +163,7 @@ func TestParseDiagnostics(t *testing.T) {
 		},
 		{
 			name:     "empty-buffered-code",
-			source:   "h1= .T\np=\n",
+			source:   "h1= T\np=\n",
 			wantLine: 2,
 			wantCol:  3,
 			wantMsg:  "buffered code is missing an expression",
@@ -268,7 +268,7 @@ func TestMissingIncludeCause(t *testing.T) {
 // TestDiagnosticErrorFormat pins the rendered "file:line:column: message" form
 // so the public error string stays greppable by editors and CI logs.
 func TestDiagnosticErrorFormat(t *testing.T) {
-	_, err := jade.Parse("pages/home.pug", []byte("ul\n  while .N < 4\n"))
+	_, err := jade.Parse("pages/home.pug", []byte("ul\n  while N < 4\n"))
 	if err == nil {
 		t.Fatal("expected a diagnostic")
 	}

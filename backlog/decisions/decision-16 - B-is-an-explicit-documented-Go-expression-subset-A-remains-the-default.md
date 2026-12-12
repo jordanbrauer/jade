@@ -2,7 +2,7 @@
 id: decision-16
 title: B is an explicit, documented Go-expression subset; A remains the default
 date: '2026-12-08T22:57:00Z'
-status: accepted
+status: superseded by decision-18
 ---
 
 ## Context

@@ -274,8 +274,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 // asks for Pug interpolation. Interpolating inside an attribute value is
 // deferred to m-6 TASK-19; diagnosing it here keeps the deferred construct
 // from being emitted as literal `#{...}` text that silently renders wrong
-// output. Backtick values keep their own A-mode `${...}` handling and are not
-// scanned.
+// output. Backtick values are Go raw strings and are not scanned.
 func attrInterpolation(value string) (string, bool) {
 	for _, sigil := range []string{"#", "!"} {
 		if strings.Contains(value, sigil+"{") {
@@ -495,7 +494,7 @@ Loop:
 	for _, name := range mixin.AttrName {
 		declared[strings.TrimLeft(name, ".")] = true
 	}
-	validateBlockOperands(mixin.Nodes, declared)
+	validateBlockPresence(mixin.Nodes, declared)
 	for _, name := range mixin.AttrName {
 		if strings.HasPrefix(name, "...") {
 			t.errorfAt(tk, "rest mixin parameters are not supported yet; pass a slice")
@@ -639,7 +638,6 @@ func (t *tree) parseSubFile(tk item) *listNode {
 	incTree.block = t.block
 	incTree.mixin = t.mixin
 	incTree.fsys = t.fsys
-	incTree.dialect = t.dialect
 	incTree.stack = append(append([]string(nil), t.stack...), resolved)
 	// An include inside a mixin definition is part of that definition's body,
 	// so a bare `block` in the included file is the mixin block placeholder.

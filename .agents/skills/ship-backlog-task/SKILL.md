@@ -19,7 +19,7 @@ one reviewer (step 5), resumed for a second round.
 Read before doing anything else:
 
 - `AGENTS.md` — Backlog workflow rules
-- `PLAN.md` — compiler scope, Pug subset, A/B expression design, risks
+- `PLAN.md` — compiler scope, Pug subset, expression rules, risks
 - `docs/compiler-api.md` — compiler API contract
 - `backlog task view TASK-N --plain` — the whole ticket, including dependencies
 - the fork decision the ticket names (`backlog decision list --plain`)

@@ -1,0 +1,6 @@
+//- Trusted-output fixture: the safeHTML marker covers unescaped text and
+//- attributes, and keeps = escaped.
+p#escaped= Markup
+p#unescaped!= Markup
+div#attr(title=Markup data-unescaped!=Markup)
+div#merged(a!=Markup a=Greeting)

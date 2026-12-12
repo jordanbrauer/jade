@@ -1,10 +1,10 @@
 ul
-  each item in .Items
+  each item in Items
     li= item
 
 
 ul.groups
-  each group in .Groups
+  each group in Groups
     li
       each item in group
         span= item
@@ -14,11 +14,11 @@ p
   = "This code is <escaped>!"
 
 
-p= .Escaped
+p= Escaped
 
 
 p
-  != .Unescaped
+  != Unescaped
 
 
-p!= .Unescaped
+p!= Unescaped

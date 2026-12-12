@@ -28,7 +28,7 @@ const (
 	featureVoid                 = "void tags"
 	featureShorthand            = "`.class` / `#id` shorthand"
 	featureLiteralAttrs         = "literal attributes"
-	featureAttrExprs            = "Go template attribute expressions"
+	featureAttrExprs            = "attribute expressions"
 	featureBoolAttrs            = "conditional boolean attributes"
 	featureAttrSpread           = "attribute spread `&attributes(...)`"
 	featureText                 = "plain text and piped text"
@@ -398,10 +398,10 @@ func TestMixedUnescapedAttributeFlags(t *testing.T) {
 		`<div id="mixed-c" title="{{ print .Markup }}" href="{{ safeHTML (.URL) }}"></div>`,
 		`<div id="mixed-d" href="{{ safeHTML (.URL) }}" title="{{ print .Markup }}"></div>`,
 		// Duplicate attributes merge and the explicit != marker wins; a merged
-		// value is several fragments, so it needs the print built-in.
-		`<div id="merged-a" a="{{ safeHTML (print .Markup " " .URL) }}"></div>`,
-		`<div id="merged-b" a="{{ safeHTML (print .URL " " .Markup) }}"></div>`,
-		`<div id="merged-class" class="{{ safeHTML (print .Markup " " .URL) }}"></div>`,
+		// value is several fragments joined by the print built-in.
+		`<div id="merged-a" a="{{ safeHTML ((print .Markup " " .URL)) }}"></div>`,
+		`<div id="merged-b" a="{{ safeHTML ((print .URL " " .Markup)) }}"></div>`,
+		`<div id="merged-class" class="{{ safeHTML ((print .Markup " " .URL)) }}"></div>`,
 	}
 	for _, want := range wantEmitted {
 		if !strings.Contains(emitted, want) {
@@ -430,12 +430,12 @@ func TestMixedUnescapedAttributeFlags(t *testing.T) {
 // argument keeps its previous literal handling instead of being mislabelled as
 // attribute-value interpolation.
 func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
-	source := "mixin badge(label)\n  span= label\n+badge(\"a #{.X} b\")\n"
+	source := "mixin badge(label)\n  span= label\n+badge(\"a #{X} b\")\n"
 	emitted, err := jade.Parse("views/page.pug", []byte(source))
 	if err != nil {
 		t.Fatalf("mixin argument interpolation must not raise the attribute diagnostic: %v", err)
 	}
-	if want := `{{ $label := "a #{.X} b" }}`; !strings.Contains(emitted, want) {
+	if want := `{{ $label := "a #{X} b" }}`; !strings.Contains(emitted, want) {
 		t.Fatalf("emitted source is missing the literal mixin argument %q\n%s", want, emitted)
 	}
 	tpl, err := template.New("page").Funcs(jade.RuntimeFuncMap()).Parse(emitted)
@@ -446,7 +446,7 @@ func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
 	if err := tpl.Execute(&out, map[string]any{"X": "ignored"}); err != nil {
 		t.Fatalf("execute emitted template: %v\n%s", err, emitted)
 	}
-	if want := "<span>a #{.X} b</span>"; !strings.Contains(out.String(), want) {
+	if want := "<span>a #{X} b</span>"; !strings.Contains(out.String(), want) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q", out.String(), want)
 	}
 }
@@ -460,10 +460,10 @@ func TestAttributeInterpolationDiagnostic(t *testing.T) {
 		source string
 	}{{
 		name:   "escaped",
-		source: "a(href=\"#{.URL}\") link\n",
+		source: "a(href=\"#{URL}\") link\n",
 	}, {
 		name:   "unescaped",
-		source: "a(href!=\"!{.URL}\") link\n",
+		source: "a(href!=\"!{URL}\") link\n",
 	}}
 	for _, tc := range cases {
 		tc := tc

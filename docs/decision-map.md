@@ -1,7 +1,8 @@
 # Fork decision map
 
 **Status:** grooming input. This document does not change any decision status;
-it reconciles names and surfaces the questions the owner needs to settle.
+it reconciles names and surfaces the questions the owner needs to settle. It is
+updated when the backlog records a decision that supersedes an earlier one.
 
 Backlog decision IDs and the `PLAN.md` D-row IDs are **independent namespaces**.
 Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
@@ -11,7 +12,7 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | Fork decision | Topic | Status | PLAN relation | Affected tasks |
 |---|---|---|---|---|
 | decision-1 | Approach A: Pug -> `html/template` text, no JS/codegen | accepted | D1 | TASK-2…TASK-9 |
-| decision-2 | Go template expressions in A; optional B translator | accepted | D2, D13 | TASK-8 |
+| decision-2 | Go template expressions in A; optional B translator | superseded by decision-18 | D2, D13 | TASK-8 |
 | decision-3 | Keep `Preprocess`; add FS-aware compiler | accepted | D7, §5.4 | TASK-5, TASK-9 |
 | decision-4 | Honest Pug subset; source diagnostics; no full Pug/JS | accepted | D6 | TASK-4, TASK-7 |
 | decision-5 | Compiler vs `hex/view` ownership | accepted | D17 | all, TASK-9 |
@@ -25,8 +26,9 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | decision-13 | Source diagnostics; map template errors back to Pug | accepted | D6/§5.5 (new) | TASK-7 (coverage gap) |
 | decision-14 | Explicit unescaped-output escape hatch | accepted | D3/§4.3 | TASK-4 |
 | decision-15 | Preserve HTMX/Alpine/Tailwind attributes verbatim | accepted | D15 | TASK-6, TASK-9 |
-| decision-16 | B is explicit Go-expression subset; A default | accepted | D2/D13 | TASK-8 |
+| decision-16 | B is explicit Go-expression subset; A default | superseded by decision-18 | D2/D13 | TASK-8, TASK-21 |
 | decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5 |
+| decision-18 | One expression language: Go expressions; remove A and dialect configuration | accepted | D2/D13 (supersedes decision-2, decision-16) | TASK-21 |
 
 ## Open decisions for grooming
 
@@ -46,6 +48,10 @@ No fork compiler task is currently gated by a proposed decision.
   covered by TASK-4: `safeHTML` is in `RuntimeFuncMap`, `!{}`/`!=` are tested
   in text, attribute, and script contexts, and attribute-value interpolation is
   a TASK-19 diagnostic.
+- **One expression language:** decision-18 supersedes decision-2 and
+  decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
+  `Preprocess`, `New` and `Compile` always translate the documented Go
+  expression subset, and fixtures/docs use that one syntax.
 - **Deferred Pug gaps:** m-6 TASK-14..TASK-20 are the deliberately deferred
   constructs. TASK-11 (`case`/`when`/`default`) and TASK-12 (mixin blocks)
   shipped and their matrix rows are `yes`. TASK-4 owns the v1 matrix and

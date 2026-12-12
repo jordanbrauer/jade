@@ -8,8 +8,8 @@ import (
 
 // SafeHTML marks v as trusted HTML for Pug's explicit unescaped-output forms:
 // unescaped interpolation (!{expr}) and unescaped buffered code (!= expr).
-// Dialect A and dialect B source that uses either form calls this helper, so
-// merging RuntimeFuncMap is required for those templates.
+// Any source that uses either form calls this helper, so merging
+// RuntimeFuncMap is required for those templates.
 //
 // The marker is deliberately blunt: it converts whatever v is — a plain
 // string, a template.HTML, or any value fmt.Sprint can format — into
@@ -41,12 +41,12 @@ func SafeHTML(v any) template.HTML {
 //	neg, pos                 unary minus and unary plus
 //	ternary                  cond ? yes : no
 //
-// safeHTML is needed by dialect A templates that use an unescaped form and by
-// dialect B templates in general. The arithmetic helpers are dialect B only:
-// B also emits the html/template built-ins eq, ne, lt, le, gt, ge, and, or,
-// not, index, slice and len, so those need no entry here. Comparisons and
-// boolean logic therefore use Go template semantics (including Go template
-// truthiness and short-circuiting), never JavaScript coercion.
+// safeHTML is needed by any template that uses an unescaped form. The
+// arithmetic helpers are compiler helpers: the compiler also emits the
+// html/template built-ins eq, ne, lt, le, gt, ge, and, or, not, index, slice
+// and len, so those need no entry here. Comparisons and boolean logic
+// therefore use Go template semantics (including Go template truthiness and
+// short-circuiting), never JavaScript coercion.
 //
 // Merge this map into the html/template FuncMap before parsing emitted source:
 //
@@ -55,41 +55,41 @@ func SafeHTML(v any) template.HTML {
 // The map is fresh on every call, so a caller can add or override entries
 // without changing another template set. Arithmetic helpers return an error
 // for mixed or unsupported types: Go does not coerce int to int64 or int to
-// float64, and neither does B.
+// float64, and neither does the compiler.
 func RuntimeFuncMap() template.FuncMap {
 	return template.FuncMap{
 		"safeHTML": SafeHTML,
-		"add":      bAdd,
-		"sub":      bSub,
-		"mul":      bMul,
-		"div":      bDiv,
-		"mod":      bMod,
-		"neg":      bNeg,
-		"pos":      bPos,
-		"ternary":  bTernary,
+		"add":      arithAdd,
+		"sub":      arithSub,
+		"mul":      arithMul,
+		"div":      arithDiv,
+		"mod":      arithMod,
+		"neg":      negValue,
+		"pos":      posValue,
+		"ternary":  ternaryValue,
 	}
 }
 
-func bAdd(a, b any) (any, error) { return bArith("+", a, b) }
-func bSub(a, b any) (any, error) { return bArith("-", a, b) }
-func bMul(a, b any) (any, error) { return bArith("*", a, b) }
-func bDiv(a, b any) (any, error) { return bArith("/", a, b) }
-func bMod(a, b any) (any, error) { return bArith("%", a, b) }
+func arithAdd(a, b any) (any, error) { return arithOp("+", a, b) }
+func arithSub(a, b any) (any, error) { return arithOp("-", a, b) }
+func arithMul(a, b any) (any, error) { return arithOp("*", a, b) }
+func arithDiv(a, b any) (any, error) { return arithOp("/", a, b) }
+func arithMod(a, b any) (any, error) { return arithOp("%", a, b) }
 
-// bTernary implements the simple B ternary. The condition must be a Go bool;
+// ternaryValue implements the simple ternary. The condition must be a Go bool;
 // a non-boolean value is a template execution error instead of JavaScript
 // truthiness.
-func bTernary(cond bool, yes, no any) any {
+func ternaryValue(cond bool, yes, no any) any {
 	if cond {
 		return yes
 	}
 	return no
 }
 
-// bArith applies op to two operands of the same Go type. Go's untyped
+// arithOp applies op to two operands of the same Go type. Go's untyped
 // constants become int or float64 in html/template, and data values keep
 // their declared type, so same-type arithmetic is exactly Go arithmetic.
-func bArith(op string, a, b any) (any, error) {
+func arithOp(op string, a, b any) (any, error) {
 	av, bv := reflect.ValueOf(a), reflect.ValueOf(b)
 	if !av.IsValid() || !bv.IsValid() {
 		return nil, fmt.Errorf("%s: nil operand", opName(op))
@@ -203,8 +203,8 @@ func bArith(op string, a, b any) (any, error) {
 	}
 }
 
-// bNeg applies Go unary minus. Unsigned values wrap, as they do in Go.
-func bNeg(a any) (any, error) {
+// negValue applies Go unary minus. Unsigned values wrap, as they do in Go.
+func negValue(a any) (any, error) {
 	v := reflect.ValueOf(a)
 	if !v.IsValid() {
 		return nil, fmt.Errorf("neg: nil operand")
@@ -221,8 +221,8 @@ func bNeg(a any) (any, error) {
 	}
 }
 
-// bPos applies Go unary plus: it accepts a number and returns it unchanged.
-func bPos(a any) (any, error) {
+// posValue applies Go unary plus: it accepts a number and returns it unchanged.
+func posValue(a any) (any, error) {
 	v := reflect.ValueOf(a)
 	if !v.IsValid() {
 		return nil, fmt.Errorf("pos: nil operand")

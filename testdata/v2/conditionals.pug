@@ -1,8 +1,8 @@
 #user
-  if gt (len .User.Description) 0
+  if len(User.Description) > 0
     h2.green Description
-    p.description= .User.Description
-  else if .Authorised
+    p.description= User.Description
+  else if Authorised
     h2.blue Description
     p.description.
       User has no description,
@@ -13,8 +13,8 @@
 
 
 //- \\\\\\\\\\ a.pug <
-unless .User.IsAnonymous
-  p You're logged in as #{.User.Name}
+unless User.IsAnonymous
+  p You're logged in as #{User.Name}
 //- \\\\\\\\\\ b.pug >
-if not .User.IsAnonymous
-  p You're logged in as #{.User.Name}
+if !User.IsAnonymous
+  p You're logged in as #{User.Name}

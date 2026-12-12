@@ -14,28 +14,28 @@ import (
 	"github.com/jordanbrauer/jade"
 )
 
-// bUser exercises selector and method-call translation in dialect B.
-type bUser struct {
+// exprUser exercises selector and method-call translation.
+type exprUser struct {
 	Name  string
 	Email string
 }
 
-func (u bUser) Greeting(prefix string) string { return prefix + ", " + u.Name }
+func (u exprUser) Greeting(prefix string) string { return prefix + ", " + u.Name }
 
-// bDialectFuncs are the application funcs a B template can call by name. In a
-// consumer these would come from the view engine, merged after RuntimeFuncMap.
-func bDialectFuncs() template.FuncMap {
+// expressionFuncs are application funcs a template can call by name. In a
+// consumer these come from the view engine, merged after RuntimeFuncMap.
+func expressionFuncs() template.FuncMap {
 	return template.FuncMap{"Upper": strings.ToUpper}
 }
 
-func bFixtureData() map[string]any {
+func expressionFixtureData() map[string]any {
 	return map[string]any{
 		"Title":    "Jade",
 		"Count":    5,
 		"Price":    1.5,
 		"Greeting": "Hello",
-		"User":     bUser{Name: "Ada", Email: "ada@example.com"},
-		"Users":    []bUser{{Name: "Ada", Email: "ada@example.com"}, {Name: "Grace", Email: "grace@example.com"}},
+		"User":     exprUser{Name: "Ada", Email: "ada@example.com"},
+		"Users":    []exprUser{{Name: "Ada", Email: "ada@example.com"}, {Name: "Grace", Email: "grace@example.com"}},
 		"Items":    []string{"alpha", "beta", "gamma", "delta"},
 		"Settings": map[string]string{"Theme": "dark", "Home": "/home"},
 		"Enabled":  true,
@@ -43,13 +43,13 @@ func bFixtureData() map[string]any {
 	}
 }
 
-// executeBDialect parses emitted B source with the documented RuntimeFuncMap
-// and the application FuncMap, executes it, and returns the HTML.
-func executeBDialect(t *testing.T, name, emitted string, data any) string {
+// executeExpressionTemplate parses emitted source with the documented
+// RuntimeFuncMap and the application FuncMap, executes it, and returns the HTML.
+func executeExpressionTemplate(t *testing.T, name, emitted string, data any) string {
 	t.Helper()
-	tpl, err := template.New(name).Funcs(jade.RuntimeFuncMap()).Funcs(bDialectFuncs()).Parse(emitted)
+	tpl, err := template.New(name).Funcs(jade.RuntimeFuncMap()).Funcs(expressionFuncs()).Parse(emitted)
 	if err != nil {
-		t.Fatalf("emitted B source for %s is not valid html/template: %v\n%s", name, err, emitted)
+		t.Fatalf("emitted expression source for %s is not valid html/template: %v\n%s", name, err, emitted)
 	}
 	var out bytes.Buffer
 	if err := tpl.Execute(&out, data); err != nil {
@@ -58,32 +58,32 @@ func executeBDialect(t *testing.T, name, emitted string, data any) string {
 	return out.String()
 }
 
-// compileAndExecuteB compiles a fixture in dialect B, parses the emitted
-// source, executes it and compares the rendered HTML with its .html golden.
-func compileAndExecuteB(t *testing.T, fsys fs.FS, c *jade.Compiler, name string, data any) (string, string) {
+// compileAndExecuteExpression compiles a fixture, parses the emitted source,
+// executes it and compares the rendered HTML with its .html golden.
+func compileAndExecuteExpression(t *testing.T, fsys fs.FS, c *jade.Compiler, name string, data any) (string, string) {
 	t.Helper()
 	emitted, err := compileFromFS(t, c, fsys, name)
 	if err != nil {
-		t.Fatalf("Compile(%s) in dialect B: %v", name, err)
+		t.Fatalf("Compile(%s) in the expression language: %v", name, err)
 	}
-	return emitted, executeBDialect(t, name, emitted, data)
+	return emitted, executeExpressionTemplate(t, name, emitted, data)
 }
 
-// TestDialectBFixtures is the B acceptance path: a real .pug fixture compiles
-// with the explicitly selected dialect, the emitted source parses as
-// html/template with RuntimeFuncMap, executes with fixture data, and matches
-// its golden. The emitted-source assertions pin the translation itself so a
-// matching golden cannot hide a rewrite.
-func TestDialectBFixtures(t *testing.T) {
+// TestExpressionFixtures is the expression acceptance path: a real .pug fixture
+// compiles, the emitted source parses as html/template with RuntimeFuncMap,
+// executes with fixture data, and matches its golden. The emitted-source
+// assertions pin the translation itself so a matching golden cannot hide a
+// rewrite.
+func TestExpressionFixtures(t *testing.T) {
 	fsys := fixtureFS(t)
-	c := jade.New(fsys, jade.WithDialect(jade.DialectB))
+	c := jade.New(fsys)
 
 	cases := []struct {
 		name  string
 		wants []string
 	}{
 		{
-			name: "b/expressions.pug",
+			name: "expressions/expressions.pug",
 			wants: []string{
 				`{{ (add .Count 1) }}`,
 				`{{ (add 2 (mul 3 4)) }}`,
@@ -119,7 +119,7 @@ func TestDialectBFixtures(t *testing.T) {
 			},
 		},
 		{
-			name: "b/control.pug",
+			name: "expressions/control.pug",
 			wants: []string{
 				`{{ if (and (gt .Count 2) .Enabled) }}`,
 				`{{ else if (eq .Count 2) }}`,
@@ -129,16 +129,16 @@ func TestDialectBFixtures(t *testing.T) {
 			},
 		},
 		{
-			// The included file inherits dialect B from the including template.
-			name: "b/includes/page.pug",
+			// The included file compiles with the same expression language.
+			name: "expressions/includes/page.pug",
 			wants: []string{
 				`{{ (add .Count 1) }}`,
 				`{{ (add .Title "!") }}`,
 			},
 		},
 		{
-			// The extended layout and the child block both translate in B.
-			name: "b/includes/page-extends.pug",
+			// The extended layout and the child block both translate.
+			name: "expressions/includes/page-extends.pug",
 			wants: []string{
 				`{{ (add .Title "!") }}`,
 				`{{ (add .Count 1) }}`,
@@ -149,14 +149,14 @@ func TestDialectBFixtures(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(strings.ReplaceAll(tc.name, "/", "_"), func(t *testing.T) {
-			emitted, rendered := compileAndExecuteB(t, fsys, c, tc.name, bFixtureData())
+			emitted, rendered := compileAndExecuteExpression(t, fsys, c, tc.name, expressionFixtureData())
 			for _, want := range tc.wants {
 				if !strings.Contains(emitted, want) {
-					t.Errorf("emitted B source is missing %q\n%s", want, emitted)
+					t.Errorf("emitted expression source is missing %q\n%s", want, emitted)
 				}
 			}
 			if strings.Contains(emitted, "{{ Error ") {
-				t.Fatalf("emitted B source contains compiler error text:\n%s", emitted)
+				t.Fatalf("emitted expression source contains compiler error text:\n%s", emitted)
 			}
 
 			golden := strings.TrimSuffix(tc.name, ".pug") + ".html"
@@ -167,21 +167,21 @@ func TestDialectBFixtures(t *testing.T) {
 				}
 			}
 			if want := readGolden(t, fsys, golden); rendered != want {
-				t.Fatalf("rendered B fixture mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", rendered, want, emitted)
+				t.Fatalf("rendered expression fixture mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", rendered, want, emitted)
 			}
 		})
 	}
 }
 
-// TestDialectBUnescapedOutput proves dialect B uses the same decision-14
-// marker as A: = stays escaped, != emits safeHTML in text, and unescaped
-// attribute values remain attribute-context escaped.
-func TestDialectBUnescapedOutput(t *testing.T) {
+// TestExpressionUnescapedOutput proves the decision-14 marker: = stays
+// escaped, != emits safeHTML in text, and unescaped attribute values remain
+// attribute-context escaped.
+func TestExpressionUnescapedOutput(t *testing.T) {
 	fsys := fixtureFS(t)
-	c := jade.New(fsys, jade.WithDialect(jade.DialectB))
+	c := jade.New(fsys)
 	data := map[string]any{"Markup": "<b>hi</b>", "Greeting": "Hello"}
 
-	emitted, rendered := compileAndExecuteB(t, fsys, c, "b/trusted.pug", data)
+	emitted, rendered := compileAndExecuteExpression(t, fsys, c, "expressions/trusted.pug", data)
 	wantEmitted := []string{
 		`<p id="escaped">{{ .Markup }}</p>`,
 		`<p id="unescaped">{{ safeHTML (.Markup) }}</p>`,
@@ -193,7 +193,7 @@ func TestDialectBUnescapedOutput(t *testing.T) {
 	}
 	for _, want := range wantEmitted {
 		if !strings.Contains(emitted, want) {
-			t.Errorf("emitted B source is missing %q\n%s", want, emitted)
+			t.Errorf("emitted expression source is missing %q\n%s", want, emitted)
 		}
 	}
 	wantRendered := []string{
@@ -205,75 +205,20 @@ func TestDialectBUnescapedOutput(t *testing.T) {
 	}
 	for _, want := range wantRendered {
 		if !strings.Contains(rendered, want) {
-			t.Errorf("rendered B HTML is missing %q\n%s", want, rendered)
+			t.Errorf("rendered HTML is missing %q\n%s", want, rendered)
 		}
 	}
 }
 
-// TestDialectADefaultUnchanged proves selection is explicit and A output is
-// byte-identical to the pre-B compiler path: Parse, ParseDialect(A) and a
-// compiler with no dialect option all emit the A form, while the same source
-// under B emits the translated form.
-func TestDialectADefaultUnchanged(t *testing.T) {
-	fsys := fixtureFS(t)
-	source := []byte("p= Title\n")
-
-	const wantA = `<p>{{ Title }}</p>`
-	const wantB = `<p>{{ .Title }}</p>`
-
-	a, err := jade.Parse("default.pug", source)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if a != wantA {
-		t.Fatalf("default Parse output = %q, want %q", a, wantA)
-	}
-
-	explicitA, err := jade.ParseDialect("default.pug", source, jade.DialectA)
-	if err != nil {
-		t.Fatalf("ParseDialect(A): %v", err)
-	}
-	if explicitA != a {
-		t.Fatalf("ParseDialect(A) = %q, want %q", explicitA, a)
-	}
-
-	compilerA, err := jade.New(fsys).Compile("default.pug", source)
-	if err != nil {
-		t.Fatalf("Compile(A): %v", err)
-	}
-	if compilerA != a {
-		t.Fatalf("compiler default output = %q, want unchanged A output %q", compilerA, a)
-	}
-
-	b, err := jade.ParseDialect("default.pug", source, jade.DialectB)
-	if err != nil {
-		t.Fatalf("ParseDialect(B): %v", err)
-	}
-	if b != wantB {
-		t.Fatalf("ParseDialect(B) output = %q, want %q", b, wantB)
-	}
-
-	compilerB, err := jade.New(fsys, jade.WithDialect(jade.DialectB)).Compile("default.pug", source)
-	if err != nil {
-		t.Fatalf("Compile(B): %v", err)
-	}
-	if compilerB != b {
-		t.Fatalf("compiler B output = %q, want %q", compilerB, b)
-	}
-	if compilerB == compilerA {
-		t.Fatal("dialect B emitted the dialect A form; selection is not explicit")
-	}
-}
-
-// TestDialectBDiagnostics proves unsupported B expressions fail with a
+// TestExpressionDiagnostics proves unsupported expressions fail with a
 // source-located *jade.Error and return no template source. Index/slice are
-// supported and covered by TestDialectBFixtures; closures, composites,
+// supported and covered by TestExpressionFixtures; closures, composites,
 // statements and type assertions are diagnostics. Included and extended files
-// keep their own name and line, so a B error in a widget is not blamed on the
-// page that pulled it in.
-func TestDialectBDiagnostics(t *testing.T) {
+// keep their own name and line, so an expression error in a widget is not
+// blamed on the page that pulled it in.
+func TestExpressionDiagnostics(t *testing.T) {
 	fsys := fixtureFS(t)
-	c := jade.New(fsys, jade.WithDialect(jade.DialectB))
+	c := jade.New(fsys)
 
 	cases := []struct {
 		name     string
@@ -281,20 +226,20 @@ func TestDialectBDiagnostics(t *testing.T) {
 		wantLine int    // defaults to 1
 		wantMsg  string
 	}{
-		{name: "b/unsupported-closure.pug", wantMsg: "closures (function literals) are not supported"},
-		{name: "b/unsupported-composite.pug", wantMsg: "composite literals are not supported"},
-		{name: "b/unsupported-statement.pug", wantMsg: "not a supported Go expression"},
-		{name: "b/unsupported-type-assert.pug", wantMsg: "type assertions are not supported"},
-		{name: "b/unsupported-selector.pug", wantMsg: "selector on a literal or predeclared value is not supported"},
+		{name: "expressions/unsupported-closure.pug", wantMsg: "closures (function literals) are not supported"},
+		{name: "expressions/unsupported-composite.pug", wantMsg: "composite literals are not supported"},
+		{name: "expressions/unsupported-statement.pug", wantMsg: "not a supported Go expression"},
+		{name: "expressions/unsupported-type-assert.pug", wantMsg: "type assertions are not supported"},
+		{name: "expressions/unsupported-selector.pug", wantMsg: "selector on a literal or predeclared value is not supported"},
 		{
-			name:     "b/unsupported-include.pug",
-			wantName: "b/unsupported-widget.pug",
+			name:     "expressions/unsupported-include.pug",
+			wantName: "expressions/unsupported-widget.pug",
 			wantLine: 2,
 			wantMsg:  "composite literals are not supported",
 		},
 		{
-			name:     "b/unsupported-extends-page.pug",
-			wantName: "b/unsupported-layout.pug",
+			name:     "expressions/unsupported-extends-page.pug",
+			wantName: "expressions/unsupported-layout.pug",
 			wantLine: 3,
 			wantMsg:  "composite literals are not supported",
 		},
@@ -314,14 +259,14 @@ func TestDialectBDiagnostics(t *testing.T) {
 
 			emitted, err := compileFromFS(t, c, fsys, tc.name)
 			if err == nil {
-				t.Fatalf("expected a B diagnostic for %s, got none; emitted:\n%s", tc.name, emitted)
+				t.Fatalf("expected an expression diagnostic for %s, got none; emitted:\n%s", tc.name, emitted)
 			}
 			if emitted != "" {
-				t.Fatalf("failed B compile returned template source:\n%s", emitted)
+				t.Fatalf("failed expression compile returned template source:\n%s", emitted)
 			}
 			var diag *jade.Error
 			if !errors.As(err, &diag) {
-				t.Fatalf("B diagnostic is not a *jade.Error: %T %v", err, err)
+				t.Fatalf("expression diagnostic is not a *jade.Error: %T %v", err, err)
 			}
 			if diag.Name != wantName {
 				t.Errorf("diagnostic Name = %q, want %q", diag.Name, wantName)
@@ -343,28 +288,9 @@ func TestDialectBDiagnostics(t *testing.T) {
 	}
 }
 
-// TestDialectUnknown proves a dialect must be one the compiler implements.
-func TestDialectUnknown(t *testing.T) {
-	fsys := fixtureFS(t)
-	_, err := jade.New(fsys, jade.WithDialect(jade.Dialect(42))).Compile("unknown.pug", []byte("p hi\n"))
-	if err == nil {
-		t.Fatal("unknown dialect compiled without an error")
-	}
-	var diag *jade.Error
-	if !errors.As(err, &diag) {
-		t.Fatalf("unknown dialect error is not a *jade.Error: %T %v", err, err)
-	}
-	if !strings.Contains(diag.Msg, "unknown expression dialect") {
-		t.Fatalf("unknown dialect message = %q", diag.Msg)
-	}
-	if _, err := jade.ParseDialect("unknown.pug", []byte("p hi\n"), jade.Dialect(42)); err == nil {
-		t.Fatal("ParseDialect accepted an unknown dialect")
-	}
-}
-
 // TestRuntimeFuncMapExecution covers every documented RuntimeFuncMap helper
-// through html/template execution, including the type errors that keep B on Go
-// semantics instead of JavaScript coercion.
+// through html/template execution, including the type errors that keep the
+// expression language on Go semantics instead of JavaScript coercion.
 func TestRuntimeFuncMapExecution(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -389,8 +315,8 @@ func TestRuntimeFuncMapExecution(t *testing.T) {
 		{name: "ternary true", source: `{{ ternary true "a" "b" }}`, want: "a"},
 		{name: "ternary false", source: `{{ ternary false "a" "b" }}`, want: "b"},
 		{name: "ternary needs bool", source: `{{ ternary 1 "a" "b" }}`, wantErr: "expected bool"},
-		// safeHTML is shared by A and B; it marks any value trusted for HTML
-		// text, including template.HTML and nil.
+		// safeHTML marks any value trusted for HTML text, including template.HTML
+		// and nil.
 		{name: "safeHTML string", source: `{{ safeHTML .Markup }}`, data: map[string]any{"Markup": "<b>hi</b>"}, want: "<b>hi</b>"},
 		{name: "safeHTML html", source: `{{ safeHTML .Typed }}`, data: map[string]any{"Typed": template.HTML("<b>typed</b>")}, want: "<b>typed</b>"},
 		{name: "safeHTML nil", source: `{{ safeHTML .Missing }}`, data: map[string]any{}, want: ""},

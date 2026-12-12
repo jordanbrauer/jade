@@ -106,24 +106,24 @@ func TestEachEmission(t *testing.T) {
 	}{
 		{
 			name:   "single-variable",
-			source: "ul\n  each val in .Items\n    li= val",
+			source: "ul\n  each val in Items\n    li= val",
 			want:   `<ul>{{ range $val := .Items }}<li>{{ $val }}</li>{{ end }}</ul>`,
 		},
 		{
 			name:   "key-and-value",
-			source: "ul\n  each val, key in .Items\n    li= key",
+			source: "ul\n  each val, key in Items\n    li= key",
 			want:   `<ul>{{ range $key, $val := .Items }}<li>{{ $key }}</li>{{ end }}</ul>`,
 		},
 		{
 			// Pug reuses the name "val"; the nested loop must still declare a
 			// distinct Go template variable for it.
 			name:   "nested-shadowed",
-			source: "ul\n  each val in .Groups\n    li\n      each val in val\n        span= val",
+			source: "ul\n  each val in Groups\n    li\n      each val in val\n        span= val",
 			want:   `<ul>{{ range $val := .Groups }}<li>{{ range $val1 := $val }}<span>{{ $val1 }}</span>{{ end }}</li>{{ end }}</ul>`,
 		},
 		{
 			name:   "each-else",
-			source: "ul\n  each val in .Empty\n    li= val\n  else\n    li none",
+			source: "ul\n  each val in Empty\n    li= val\n  else\n    li none",
 			want:   `<ul>{{ range $val := .Empty }}<li>{{ $val }}</li>{{ else }}<li>none</li>{{ end }}</ul>`,
 		},
 	}

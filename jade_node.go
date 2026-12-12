@@ -3,7 +3,6 @@ package jade
 import (
 	"bytes"
 	"fmt"
-	"go/parser"
 	"html"
 	"io"
 	"regexp"
@@ -19,9 +18,9 @@ type tagNode struct {
 	AttrCode []string
 	AttrUesc []bool
 	// AttrFrags keeps the unmerged fragments of each attribute. The parser
-	// merges repeated attributes into AttrCode; dialect B translates each
-	// fragment separately so a string containing ` " " ` is not mistaken for
-	// a merge boundary.
+	// records repeated attributes here so the binding pass can translate each
+	// fragment separately; a string containing ` " " ` is then never mistaken
+	// for a merge boundary.
 	AttrFrags [][]string
 	TagName   string
 	tagType   itemType
@@ -71,120 +70,6 @@ func (l *tagNode) ifAttrArgBollean() {
 	}
 }
 
-// `"aaa'a" + 'b\"bb"b' + 'c'` >>> `"aaa'a" + "b\"bb\"b" + "c"`
-func filterString(in string) string {
-	var (
-		rs         = []rune(in)
-		flag, prev rune
-		psn        int
-	)
-	for k, r := range rs {
-		// fmt.Println(string(r), " ", r)
-		switch r {
-		case '"':
-			if flag == '\'' && prev != '\\' {
-				rs[k] = 0 // bookmark for replace
-			}
-			if flag == 0 {
-				flag = '"'
-				psn = k
-			} else if r == flag && prev != '\\' {
-				flag = 0
-			}
-		case '\'':
-			if flag == 0 {
-				flag = '\''
-				psn = k
-			} else if r == flag && prev != '\\' {
-				// if k-(psn+1) != 1 {
-				rs[psn] = '"'
-				rs[k] = '"'
-				// }
-				flag = 0
-			}
-		case '`':
-			if flag == 0 {
-				flag = '`'
-				psn = k
-			} else if r == flag {
-				flag = 0
-			}
-		}
-		prev = r
-	}
-	filterPlus(rs)
-	filterJsEsc(rs)
-	out := strings.Replace(string(rs), string(rune(0)), `\"`, -1)
-	out = strings.Replace(out, string(rune(1)), ``, -1)
-	out = strings.Replace(out, string([]rune{2, 2}), "`+", -1)
-	out = strings.Replace(out, string(rune(3)), "+`", -1)
-	return out
-}
-
-// "aaa" +  "bbb" >>> "aaabbb"
-func filterPlus(rs []rune) {
-	var (
-		flag, prev rune
-		psn        int
-	)
-	for k, r := range rs {
-		switch r {
-		case '"':
-			if flag == 0 {
-				flag = '"'
-				if psn > 0 {
-					for i := psn; i < k+1; i++ {
-						// fmt.Println(string(rs[i]), rs[i])
-						rs[i] = 1
-					}
-				}
-			} else if r == flag && prev != '\\' {
-				psn = k
-				flag = 0
-			}
-		case '`':
-			if flag == 0 {
-				flag = '`'
-			} else if r == flag {
-				flag = 0
-			}
-		case ' ', '+':
-		default:
-			psn = 0
-		}
-		prev = r
-	}
-}
-
-// `aaa ${bbb} ccc` >>> `aaa `+bbb+` ccc`
-func filterJsEsc(rs []rune) {
-	var (
-		flag, prev rune
-		code       bool
-	)
-	for k, r := range rs {
-		switch r {
-		case '`':
-			if flag == 0 {
-				flag = '`'
-			} else if r == flag {
-				flag = 0
-			}
-		case '{':
-			if flag == '`' && prev == '$' {
-				rs[k-1] = 2
-				rs[k] = 2
-				code = true
-			}
-		case '}':
-			if flag == '`' && code {
-				rs[k] = 3
-			}
-		}
-		prev = r
-	}
-}
-
 // attrLiteral reports whether a is one quoted attribute value captured as a
 // single token, and returns that value decoded. Client-side expressions
 // (Alpine, HTMX, Tailwind) are opaque: the only translation is undoing the
@@ -193,9 +78,9 @@ func filterJsEsc(rs []rune) {
 // backslashes are preserved byte for byte; the value is never parsed,
 // evaluated or normalised.
 //
-// A backtick value is only a literal when it carries no `${...}`
-// interpolation: filterString turns an interpolated value into a Go template
-// expression before this check, as it always has.
+// A backtick value is only a literal when it carries no `${...}` spelling;
+// anything else is parsed as an expression, where a Go raw string still keeps
+// the text verbatim.
 func attrLiteral(a string) (string, bool) {
 	if len(a) < 2 {
 		return "", false
@@ -248,22 +133,6 @@ func ifAttrArgString(a string, unesc bool) (string, bool) {
 	return html.EscapeString(val), true
 }
 
-func ternaryExpr(a string) (string, bool) {
-	var (
-		re    = regexp.MustCompile(`^(.+)\?(.+):(.+)$`)
-		match = re.FindStringSubmatch(a)
-	)
-	if len(match) == 4 {
-		for _, v := range match[1:4] {
-			if _, err := parser.ParseExpr(v); err != nil {
-				return "", false
-			}
-		}
-		return "ternary(" + match[1] + ", " + match[2] + ", " + match[3] + ")", true
-	}
-	return "", false
-}
-
 func (l *tagNode) String() string {
 	var b = new(bytes.Buffer)
 	l.WriteIn(b)
@@ -278,10 +147,8 @@ func (l *tagNode) WriteIn(b io.Writer) {
 	if len(l.AttrName) > 0 {
 		fmt.Fprint(attr, tag__arg_bgn)
 		for k, name := range l.AttrName {
-			// A quoted value is a client-side string, not a Go expression, so a
-			// single- or double-quoted one is emitted before filterString can
-			// rewrite it as an expression. Backtick values still go through the
-			// filter first because it is what expands `${...}` interpolation.
+			// A quoted value is a client-side string, not an expression, so a
+			// single- or double-quoted one is emitted as an attribute literal.
 			if isQuoteQuoted(l.AttrCode[k]) {
 				if arg, ok := ifAttrArgString(l.AttrCode[k], l.AttrUesc[k]); ok {
 					fmt.Fprintf(attr, tag__arg_str, name, arg)
@@ -289,55 +156,13 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				}
 			}
 
+			// Every dynamic value was already translated by the binding pass,
+			// so it is emitted as a template action, not re-parsed here.
 			attrStr := l.AttrCode[k]
-			if l.tr.dialect != DialectB {
-				attrStr = filterString(attrStr)
-			}
-
-			if arg, ok := ifAttrArgString(attrStr, l.AttrUesc[k]); ok {
-				fmt.Fprintf(attr, tag__arg_str, name, arg)
-				continue
-			}
-
-			// Dialect B has already translated the expression and must not be
-			// run through filterString: its Go string/number literals and
-			// function calls are not JavaScript concatenation or interpolation.
-			if l.tr.dialect == DialectB {
-				if l.AttrUesc[k] {
-					fmt.Fprintf(attr, tag__arg_une, name, attrStr)
-				} else {
-					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
-				}
-				continue
-			}
-
-			if !golang_mode {
-				// In the legacy GolangMode path a merged value is not a single
-				// Go expression, so it is reported at the attribute position
-				// below instead of being guessed at.
-				if l.AttrUesc[k] {
-					fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, attrStr))
-				} else {
-					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
-				}
-				continue
-			}
-			if _, err := parser.ParseExpr(attrStr); err == nil {
-				if l.AttrUesc[k] {
-					fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, attrStr))
-				} else {
-					fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
-				}
-				continue
-			}
-			arg, ok := ternaryExpr(attrStr)
-			if !ok {
-				l.tr.fail(l.pos, "attribute %q: cannot emit expression %q", name, attrStr)
-			}
 			if l.AttrUesc[k] {
-				fmt.Fprintf(attr, tag__arg_une, name, l.unescapedAttrExpr(k, arg))
+				fmt.Fprintf(attr, tag__arg_une, name, attrStr)
 			} else {
-				fmt.Fprintf(attr, tag__arg_esc, name, arg)
+				fmt.Fprintf(attr, tag__arg_esc, name, attrStr)
 			}
 		}
 		fmt.Fprint(attr, tag__arg_end)
@@ -354,18 +179,6 @@ func (l *tagNode) WriteIn(b io.Writer) {
 		}
 		fmt.Fprintf(b, tag__end, l.TagName)
 	}
-}
-
-// unescapedAttrExpr prepares a dynamic unescaped attribute value for the
-// `safeHTML (...)` wrapper. A merged attribute (class shorthand or duplicate
-// attributes) is several space-separated fragments, not one command, so it
-// needs the template print built-in; dialect B has already produced a
-// translated, parenthesised expression.
-func (l *tagNode) unescapedAttrExpr(k int, attrStr string) string {
-	if l.tr.dialect != DialectB && len(l.AttrFrags[k]) > 1 {
-		return "print " + attrStr
-	}
-	return attrStr
 }
 
 func (l *tagNode) CopyTag() *tagNode {
@@ -575,10 +388,10 @@ func (l *caseNode) WriteIn(b io.Writer) {
 		// emission; an empty name means a node was emitted without it.
 		l.tr.fail(l.pos, "case node %q was not bound", l.cond)
 	}
-	fmt.Fprintf(b, cond__case, l.varName, l.expr(l.cond), l.varName, l.expr(l.Branches[0].cond))
+	fmt.Fprintf(b, cond__case, l.varName, l.cond, l.varName, l.Branches[0].cond)
 	writeNodes(b, l.Branches[0].Nodes)
 	for _, br := range l.Branches[1:] {
-		fmt.Fprintf(b, code__case_when, l.varName, l.expr(br.cond))
+		fmt.Fprintf(b, code__case_when, l.varName, br.cond)
 		writeNodes(b, br.Nodes)
 	}
 	if l.hasDefault {
@@ -586,17 +399,6 @@ func (l *caseNode) WriteIn(b io.Writer) {
 		writeNodes(b, l.Default)
 	}
 	fmt.Fprint(b, cond__end)
-}
-
-// expr prepares the case expression or one when value for emission. Dialect A
-// source goes through filterString like every other A-mode expression (so
-// `when 'draft'` keeps Pug's single-quote spelling); dialect B has already been
-// translated by the binding pass.
-func (l *caseNode) expr(src string) string {
-	if l.tr.dialect == DialectB {
-		return src
-	}
-	return filterString(src)
 }
 
 func writeNodes(b io.Writer, ns []node) {
@@ -653,39 +455,16 @@ func (t *codeNode) String() string {
 func (t *codeNode) WriteIn(b io.Writer) {
 	switch t.codeType {
 	case itemCodeBuffered:
-		if t.tr.dialect == DialectB {
-			fmt.Fprintf(b, code__buffered, string(t.Code))
-			return
-		}
-		if !golang_mode {
-			fmt.Fprintf(b, code__buffered, filterString(string(t.Code)))
-			return
-		}
-		if code, ok := ifAttrArgString(string(t.Code), false); ok {
-			fmt.Fprintf(b, code__buffered, `"`+code+`"`)
-		} else {
-			fmt.Fprintf(b, code__buffered, filterString(string(t.Code)))
-		}
+		// The binding pass already translated the expression.
+		fmt.Fprintf(b, code__buffered, string(t.Code))
 	case itemCodeUnescaped:
-		if t.tr.dialect == DialectB {
-			fmt.Fprintf(b, code__unescaped, string(t.Code))
-			return
-		}
-		if !golang_mode {
-			fmt.Fprintf(b, code__unescaped, filterString(string(t.Code)))
-			return
-		}
-		fmt.Fprintf(b, code__unescaped, filterString(string(t.Code)))
+		fmt.Fprintf(b, code__unescaped, string(t.Code))
 	case itemCode:
-		fmt.Fprintf(b, code__longcode, filterString(string(t.Code)))
+		fmt.Fprintf(b, code__longcode, string(t.Code))
 	case itemElse:
 		fmt.Fprint(b, code__else)
 	case itemElseIf:
-		code := string(t.Code)
-		if t.tr.dialect != DialectB {
-			code = filterString(code)
-		}
-		fmt.Fprintf(b, code__else_if, code)
+		fmt.Fprintf(b, code__else_if, string(t.Code))
 	case itemForElse:
 		fmt.Fprint(b, code__for_else)
 	default:
@@ -846,11 +625,7 @@ func (l *mixinNode) WriteIn(b io.Writer) {
 			l.AttrName = l.AttrName[:an-1]
 		}
 		for k, name := range l.AttrName {
-			code := l.AttrCode[k]
-			if l.tr.dialect != DialectB {
-				code = filterString(code)
-			}
-			fmt.Fprintf(attr, mixin__var, name, code)
+			fmt.Fprintf(attr, mixin__var, name, l.AttrCode[k])
 		}
 		fmt.Fprint(attr, mixin__var_end)
 	}
@@ -1018,74 +793,6 @@ func (l *mixinNode) resolveBlockNodes(ns []node, owner *mixinNode, declared map[
 	return out
 }
 
-// validateBlockOperands rejects a bare `block` operand in a mixin definition's
-// dialect A expressions when the definition is parsed, so a malformed definition
-// is diagnosed even if it is never used. Only the statement forms
-// (`block` and `if block` / `unless block`) are placeholders; emitting
-// `= block`, `div(title=block)`, `each x in block`, `case block`,
-// `when block` or `+inner(block)` would produce a template action
-// html/template cannot parse. The indented content of a nested call was written
-// in this definition body, so it is validated here; the nested call's own body
-// was validated when its definition was parsed.
-//
-// Dialect B maps a bare identifier to the data root, so there `block` is an
-// ordinary data expression and only the presence tests keep their meaning.
-func validateBlockOperands(ns []node, declared map[string]bool) {
-	for _, n := range ns {
-		switch v := n.(type) {
-		case *condNode:
-			inner := declared
-			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
-				// `each block in .Items` binds a loop variable named block, so only
-				// the iterated expression is an operand and the body may refer to
-				// the variable.
-				key, val, src, ok := v.parseForArgs()
-				if ok {
-					checkBlockOperand(v.tr, v.pos, src, declared)
-					inner = declareNames(declared, key, val)
-				} else {
-					checkBlockOperand(v.tr, v.pos, v.cond, declared)
-				}
-			} else if !(isBlockPresence(v.cond) && (v.condType == itemIf || v.condType == itemUnless)) {
-				checkBlockOperand(v.tr, v.pos, v.cond, declared)
-			}
-			validateBlockOperands(v.Nodes, inner)
-		case *listNode:
-			validateBlockOperands(v.Nodes, declared)
-		case *tagNode:
-			for _, code := range v.AttrCode {
-				checkBlockOperand(v.tr, v.pos, code, declared)
-			}
-			validateBlockOperands(v.Nodes, declared)
-		case *caseNode:
-			checkBlockOperand(v.tr, v.pos, v.cond, declared)
-			for _, br := range v.Branches {
-				checkBlockOperand(v.tr, br.pos, br.cond, declared)
-				validateBlockOperands(br.Nodes, declared)
-			}
-			validateBlockOperands(v.Default, declared)
-		case *mixinNode:
-			for _, code := range v.AttrCode {
-				checkBlockOperand(v.tr, v.pos, code, declared)
-			}
-			// The indented content of a nested call was written in this body, so
-			// it shares this scope. The nested call's own body is validated when
-			// its definition is parsed.
-			validateBlockOperands(v.block, declared)
-		case *codeNode:
-			if v.codeType == itemCodeBuffered || v.codeType == itemCodeUnescaped {
-				checkBlockOperand(v.tr, v.pos, string(v.Code), declared)
-			}
-			if v.codeType == itemElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
-				// An else-if branch cannot be folded without restructuring the
-				// whole if chain, so the shape is a diagnostic instead of emitted
-				// source html/template would reject.
-				v.tr.fail(v.pos, "`else if block` is not supported; write a separate `if block` or a plain `else`")
-			}
-		}
-	}
-}
-
 // declareNames returns a child scope set with names added. Copy-on-write keeps a
 // loop body's declarations from leaking into its siblings; a nil set is created
 // on demand.
@@ -1109,55 +816,45 @@ func declareNames(declared map[string]bool, names ...string) map[string]bool {
 	return out
 }
 
-// checkBlockOperand fails when src uses a bare `block` operand in a dialect A
-// expression that has no binding named block. Dialect B maps a bare identifier
-// to the data root, so `block` there is an ordinary data field.
-func checkBlockOperand(tr *tree, p pos, src string, declared map[string]bool) {
-	if tr.dialect == DialectB || declared["block"] || !usesBareBlock(src) {
-		return
-	}
-	tr.fail(p, "block is a statement placeholder, not an expression; use `if block` to test for caller content")
-}
-
-// usesBareBlock reports whether src mentions the bare identifier `block` as an
-// operand. Field selectors (`.block`), template variables (`$block`), and string
-// literals are not operands; a loop variable named block is filtered by the
-// caller before this check.
-func usesBareBlock(src string) bool {
-	for i := 0; i < len(src); {
-		c := src[i]
-		switch {
-		case c == '"' || c == '\'':
-			i = skipQuoted(src, i, c)
-		case c == '`':
-			j := strings.IndexByte(src[i+1:], '`')
-			if j < 0 {
-				return false
+// validateBlockPresence rejects an `else if block` shape inside a mixin
+// definition. The presence test is folded per call site, so an else-if chain
+// after it cannot be emitted; a `block` binding in scope keeps its ordinary
+// meaning, so the shape is only a diagnostic when `block` is the placeholder.
+func validateBlockPresence(ns []node, declared map[string]bool) {
+	for _, n := range ns {
+		switch v := n.(type) {
+		case *condNode:
+			inner := declared
+			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
+				// A loop declares its variables for the body only.
+				if key, val, _, ok := v.parseForArgs(); ok {
+					inner = declareNames(declared, key, val)
+				}
 			}
-			i += j + 2
-		case c == '.' || c == '$':
-			if i+1 < len(src) && isNameStart(src[i+1]) {
-				i = scanName(src, i+1)
-			} else {
-				i++
+			validateBlockPresence(v.Nodes, inner)
+		case *listNode:
+			validateBlockPresence(v.Nodes, declared)
+		case *tagNode:
+			validateBlockPresence(v.Nodes, declared)
+		case *caseNode:
+			for _, br := range v.Branches {
+				validateBlockPresence(br.Nodes, declared)
 			}
-		case isNameStart(c):
-			j := scanName(src, i)
-			if src[i:j] == "block" {
-				return true
+			validateBlockPresence(v.Default, declared)
+		case *mixinNode:
+			// The indented content of a nested call was written in this
+			// definition body, so it shares this scope. The nested call's own
+			// body is validated when its definition is parsed.
+			validateBlockPresence(v.block, declared)
+		case *codeNode:
+			if v.codeType == itemElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
+				// An else-if branch cannot be folded without restructuring the
+				// whole if chain, so the shape is a diagnostic instead of emitted
+				// source html/template would reject.
+				v.tr.fail(v.pos, "`else if block` is not supported; write a separate `if block` or a plain `else`")
 			}
-			i = j
-		case c >= '0' && c <= '9':
-			j := i
-			for j < len(src) && isNumberRune(src[j]) {
-				j++
-			}
-			i = j
-		default:
-			i++
 		}
 	}
-	return false
 }
 
 // resolveBlockPresence folds `if block` / `unless block`: presence is known per

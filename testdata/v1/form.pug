@@ -3,10 +3,10 @@ form(method="post")
     legend General
     p
       label(for="user[name]") Username:
-        input(type="text", name="user[name]", value=.User.Name)
+        input(type="text", name="user[name]", value=User.Name)
     p
       label(for="user[email]") Email:
-        input(type="text", name="user[email]", value=.User.Email)
+        input(type="text", name="user[email]", value=User.Email)
         .tip.
           Enter a valid 
           email address 
@@ -15,7 +15,7 @@ form(method="post")
     legend Location
     p
       label(for="user[city]") City:
-        input(type="text", name="user[city]", value=.User.City)
+        input(type="text", name="user[city]", value=User.City)
     p
       select(name="user[province]")
         option(value="") -- Select Province --

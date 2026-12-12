@@ -21,13 +21,13 @@ import (
 	"github.com/jordanbrauer/jade"
 )
 
-// caseTemplate compiles source with the requested dialect, then parses and
-// executes the emitted source with data.
-func caseTemplate(t *testing.T, name string, source []byte, dialect jade.Dialect, funcs template.FuncMap, data any) (emitted, rendered string) {
+// caseTemplate compiles source, then parses and executes the emitted source
+// with data.
+func caseTemplate(t *testing.T, name string, source []byte, funcs template.FuncMap, data any) (emitted, rendered string) {
 	t.Helper()
-	compiled, err := jade.ParseDialect(name, source, dialect)
+	compiled, err := jade.Parse(name, source)
 	if err != nil {
-		t.Fatalf("ParseDialect(%s): %v", name, err)
+		t.Fatalf("Parse(%s): %v", name, err)
 	}
 	return compiled, executeCaseTemplate(t, name, compiled, funcs, data)
 }
@@ -57,7 +57,7 @@ func TestCaseStringIntBoolValues(t *testing.T) {
 	}{
 		{
 			name:   "string",
-			source: "case .Status\n  when 'draft'\n    p draft\n  when 'live'\n    p live\n  default\n    p other\n",
+			source: "case Status\n  when 'draft'\n    p draft\n  when 'live'\n    p live\n  default\n    p other\n",
 			data:   map[string]any{"Status": "live"},
 			want:   "<p>live</p>",
 		},
@@ -65,25 +65,25 @@ func TestCaseStringIntBoolValues(t *testing.T) {
 			// A colon inside a quoted when value belongs to the value, not to
 			// an inline branch body.
 			name:   "string-with-colon",
-			source: "case .Target\n  when '10:30'\n    p time\n  when '/a?b=1:2'\n    p url\n  default\n    p other\n",
+			source: "case Target\n  when '10:30'\n    p time\n  when '/a?b=1:2'\n    p url\n  default\n    p other\n",
 			data:   map[string]any{"Target": "/a?b=1:2"},
 			want:   "<p>url</p>",
 		},
 		{
 			name:   "inline-branch-body",
-			source: "case .Count\n  when 1: p one\n  default: p other\n",
+			source: "case Count\n  when 1: p one\n  default: p other\n",
 			data:   map[string]any{"Count": 1},
 			want:   "<p>one</p>",
 		},
 		{
 			name:   "int",
-			source: "case .Count\n  when 1\n    p one\n  when 2\n    p two\n  default\n    p other\n",
+			source: "case Count\n  when 1\n    p one\n  when 2\n    p two\n  default\n    p other\n",
 			data:   map[string]any{"Count": 2},
 			want:   "<p>two</p>",
 		},
 		{
 			name:   "bool",
-			source: "case .Enabled\n  when true\n    p on\n  when false\n    p off\n",
+			source: "case Enabled\n  when true\n    p on\n  when false\n    p off\n",
 			data:   map[string]any{"Enabled": false},
 			want:   "<p>off</p>",
 		},
@@ -91,7 +91,7 @@ func TestCaseStringIntBoolValues(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			_, rendered := caseTemplate(t, "views/page.pug", []byte(tc.source), jade.DialectA, nil, tc.data)
+			_, rendered := caseTemplate(t, "views/page.pug", []byte(tc.source), nil, tc.data)
 			if rendered != tc.want {
 				t.Fatalf("rendered HTML = %q, want %q", rendered, tc.want)
 			}
@@ -104,7 +104,7 @@ func TestCaseStringIntBoolValues(t *testing.T) {
 // fallthrough: with `switch` and no `break` a JavaScript engine would render
 // the second branch too.
 func TestCaseBranchesAndDefault(t *testing.T) {
-	const source = "case .N\n  when 1\n    p one\n  when 2\n    p two\n  default\n    p other\n"
+	const source = "case N\n  when 1\n    p one\n  when 2\n    p two\n  default\n    p other\n"
 	cases := []struct {
 		data map[string]any
 		want string
@@ -114,7 +114,7 @@ func TestCaseBranchesAndDefault(t *testing.T) {
 		{data: map[string]any{"N": 3}, want: "<p>other</p>"},
 	}
 	for _, tc := range cases {
-		_, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil, tc.data)
+		_, rendered := caseTemplate(t, "views/page.pug", []byte(source), nil, tc.data)
 		if rendered != tc.want {
 			t.Errorf("rendered HTML for N=%v = %q, want %q", tc.data["N"], rendered, tc.want)
 		}
@@ -125,8 +125,8 @@ func TestCaseBranchesAndDefault(t *testing.T) {
 // case without a default renders nothing when no when matches, and does not
 // fall through to surrounding markup.
 func TestCaseNoDefaultRendersNothing(t *testing.T) {
-	const source = "div\n  case .Status\n    when 'archived'\n      p archived\n  p after\n"
-	_, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil, map[string]any{"Status": "live"})
+	const source = "div\n  case Status\n    when 'archived'\n      p archived\n  p after\n"
+	_, rendered := caseTemplate(t, "views/page.pug", []byte(source), nil, map[string]any{"Status": "live"})
 	if want := "<div><p>after</p></div>"; rendered != want {
 		t.Fatalf("rendered HTML = %q, want %q", rendered, want)
 	}
@@ -135,9 +135,9 @@ func TestCaseNoDefaultRendersNothing(t *testing.T) {
 // TestCaseNestedCase covers AC #4's nested requirement: an inner case runs only
 // inside the matched outer branch and keeps the outer data in scope.
 func TestCaseNestedCase(t *testing.T) {
-	const source = `case .Status
+	const source = `case Status
   when 'live'
-    case .Level
+    case Level
       when 2
         p live-two
       default
@@ -154,7 +154,7 @@ func TestCaseNestedCase(t *testing.T) {
 		{data: map[string]any{"Status": "draft", "Level": 2}, want: "<p>not-live</p>"},
 	}
 	for _, tc := range cases {
-		_, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil, tc.data)
+		_, rendered := caseTemplate(t, "views/page.pug", []byte(source), nil, tc.data)
 		if rendered != tc.want {
 			t.Errorf("rendered HTML for %v = %q, want %q", tc.data, rendered, tc.want)
 		}
@@ -172,8 +172,8 @@ func TestCaseEvaluatesExpressionOnce(t *testing.T) {
 			return "b"
 		},
 	}
-	const source = "case next\n  when 'a'\n    p a\n  when 'b'\n    p b\n  default\n    p other\n"
-	_, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, funcs, nil)
+	const source = "case next()\n  when 'a'\n    p a\n  when 'b'\n    p b\n  default\n    p other\n"
+	_, rendered := caseTemplate(t, "views/page.pug", []byte(source), funcs, nil)
 	if rendered != "<p>b</p>" {
 		t.Fatalf("rendered HTML = %q, want %q", rendered, "<p>b</p>")
 	}
@@ -186,7 +186,7 @@ func TestCaseEvaluatesExpressionOnce(t *testing.T) {
 // through the binding pass, so each/mixin variables resolve inside a case.
 func TestCaseUsesLoopVariables(t *testing.T) {
 	const source = `ul
-  each kind in .Kinds
+  each kind in Kinds
     case kind
       when 'a'
         li a
@@ -196,7 +196,7 @@ func TestCaseUsesLoopVariables(t *testing.T) {
         li other
 `
 	data := map[string]any{"Kinds": []string{"a", "b", "c"}, "Wanted": "b"}
-	emitted, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil, data)
+	emitted, rendered := caseTemplate(t, "views/page.pug", []byte(source), nil, data)
 	if want := "<ul><li>a</li><li>wanted</li><li>other</li></ul>"; rendered != want {
 		t.Fatalf("rendered HTML = %q, want %q\n%s", rendered, want, emitted)
 	}
@@ -220,7 +220,7 @@ func TestCaseInMixinIsCopied(t *testing.T) {
 +status('a')
 +status('z')
 `
-	emitted, rendered := caseTemplate(t, "views/page.pug", []byte(source), jade.DialectA, nil, nil)
+	emitted, rendered := caseTemplate(t, "views/page.pug", []byte(source), nil, nil)
 	for _, want := range []string{"{{ $__case1 := $value }}", "{{ $__case2 := $value }}"} {
 		if !strings.Contains(emitted, want) {
 			t.Errorf("emitted source is missing %q\n%s", want, emitted)
@@ -273,7 +273,7 @@ func TestCaseEmitsNoJavaScript(t *testing.T) {
 // html/template built-ins: a case template parses and executes without merging
 // RuntimeFuncMap, so `case` does not add a helper requirement of its own.
 func TestCaseNeedsNoRuntimeHelpers(t *testing.T) {
-	source := []byte("case .N\n  when 1\n    p one\n  default\n    p other\n")
+	source := []byte("case N\n  when 1\n    p one\n  default\n    p other\n")
 	emitted, err := jade.Parse("views/page.pug", source)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -295,10 +295,10 @@ func TestCaseNeedsNoRuntimeHelpers(t *testing.T) {
 // across inlined include files, so a case in an included file nested inside an
 // outer case cannot reuse its variable name or its value.
 func TestCaseInIncludeIsUnique(t *testing.T) {
-	source := []byte("case .Status\n  when 'live'\n    div\n      include widget\n  default\n    p nope\n")
+	source := []byte("case Status\n  when 'live'\n    div\n      include widget\n  default\n    p nope\n")
 	fsys := fstest.MapFS{
 		"views/page.pug":   {Data: source},
-		"views/widget.pug": {Data: []byte("case .Level\n  when 2\n    p nested\n  default\n    p other\n")},
+		"views/widget.pug": {Data: []byte("case Level\n  when 2\n    p nested\n  default\n    p other\n")},
 	}
 	emitted, err := jade.New(fsys).Compile("views/page.pug", source)
 	if err != nil {
@@ -316,8 +316,8 @@ func TestCaseInIncludeIsUnique(t *testing.T) {
 // variable avoids loop and mixin bindings that are already visible: an author
 // variable spelled like a reserved `__case<N>` name keeps its own value.
 func TestCaseVariableDoesNotShadowAuthorVariables(t *testing.T) {
-	source := []byte("each __case1 in .Items\n  case $.Wanted\n    when __case1\n      p hit\n    default\n      p miss\n")
-	emitted, rendered := caseTemplate(t, "views/page.pug", source, jade.DialectA, nil, map[string]any{"Items": []string{"z"}, "Wanted": "a"})
+	source := []byte("each __case1 in Items\n  case $.Wanted\n    when __case1\n      p hit\n    default\n      p miss\n")
+	emitted, rendered := caseTemplate(t, "views/page.pug", source, nil, map[string]any{"Items": []string{"z"}, "Wanted": "a"})
 	if want := "<p>miss</p>"; rendered != want {
 		t.Fatalf("rendered HTML = %q, want %q\n%s", rendered, want, emitted)
 	}
@@ -327,7 +327,7 @@ func TestCaseVariableDoesNotShadowAuthorVariables(t *testing.T) {
 // and renders through the block composition path.
 func TestCaseInExtendedBlock(t *testing.T) {
 	layout := []byte("html\n  body\n    block content\n")
-	page := []byte("extends layout\nblock content\n  case .Status\n    when 'live'\n      p live\n    default\n      p other\n")
+	page := []byte("extends layout\nblock content\n  case Status\n    when 'live'\n      p live\n    default\n      p other\n")
 	fsys := fstest.MapFS{
 		"views/layout.pug": {Data: layout},
 		"views/page.pug":   {Data: page},
@@ -353,12 +353,12 @@ func TestCaseComparisonIsGoEquality(t *testing.T) {
 	}{
 		{
 			name:   "int-and-string",
-			source: "case .Numeric\n  when 1\n    p matched\n  default\n    p other\n",
+			source: "case Numeric\n  when 1\n    p matched\n  default\n    p other\n",
 			data:   map[string]any{"Numeric": "1"},
 		},
 		{
 			name:   "non-comparable",
-			source: "case .Items\n  when 'a'\n    p matched\n  default\n    p other\n",
+			source: "case Items\n  when 'a'\n    p matched\n  default\n    p other\n",
 			data:   map[string]any{"Items": []string{"a"}},
 		},
 	}
@@ -385,12 +385,12 @@ func TestCaseComparisonIsGoEquality(t *testing.T) {
 	}
 }
 
-// TestCaseDialectB proves the optional B dialect reaches case expressions and
-// when values, including bare identifiers mapped to the data root, and that a B
-// expression outside the documented subset is a source-located diagnostic.
-func TestCaseDialectB(t *testing.T) {
+// TestCaseBareIdentifiers proves case expressions and when values use the one
+// expression language: bare identifiers map to the data root, and an
+// expression outside the supported subset is a source-located diagnostic.
+func TestCaseBareIdentifiers(t *testing.T) {
 	source := []byte("case Status\n  when \"draft\"\n    p draft\n  when \"live\"\n    p live\n  default\n    p other\n")
-	emitted, rendered := caseTemplate(t, "views/page.pug", source, jade.DialectB, nil, map[string]any{"Status": "draft"})
+	emitted, rendered := caseTemplate(t, "views/page.pug", source, nil, map[string]any{"Status": "draft"})
 	if rendered != "<p>draft</p>" {
 		t.Fatalf("rendered HTML = %q, want %q\n%s", rendered, "<p>draft</p>", emitted)
 	}
@@ -398,11 +398,12 @@ func TestCaseDialectB(t *testing.T) {
 		t.Fatalf("emitted source is missing %q\n%s", want, emitted)
 	}
 
-	// A when value B cannot translate fails at compile time, not at execution.
+	// A when value the translator cannot handle fails at compile time, not at
+	// execution.
 	bad := []byte("case Status\n  when func() {}\n    p nope\n")
-	compiled, err := jade.ParseDialect("views/page.pug", bad, jade.DialectB)
+	compiled, err := jade.Parse("views/page.pug", bad)
 	if err == nil {
-		t.Fatalf("expected a dialect B diagnostic, got emitted:\n%s", compiled)
+		t.Fatalf("expected an expression diagnostic, got emitted:\n%s", compiled)
 	}
 	var diag *jade.Error
 	if !errors.As(err, &diag) {
@@ -411,7 +412,7 @@ func TestCaseDialectB(t *testing.T) {
 	if diag.Name != "views/page.pug" || diag.Line != 2 || diag.Col < 1 {
 		t.Errorf("diagnostic location = %s:%d:%d, want views/page.pug:2:<col>", diag.Name, diag.Line, diag.Col)
 	}
-	if !strings.Contains(diag.Msg, "dialect B expression") {
-		t.Errorf("diagnostic %q does not name the dialect B expression", diag.Msg)
+	if !strings.Contains(diag.Msg, `unsupported expression "func() {}"`) {
+		t.Errorf("diagnostic %q does not name the unsupported expression", diag.Msg)
 	}
 }
