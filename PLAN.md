@@ -983,6 +983,8 @@ is limited to decisions that still affect the supported v1 compiler.
   mapping, statuses and grooming questions.
 - [`docs/dialect-b.md`](docs/dialect-b.md) — dialect B selection, translation
   table, `RuntimeFuncMap`, Go semantics and unsupported expressions.
+- [`docs/compiler-api.md`](docs/compiler-api.md) — public compiler API, error
+  behavior, include policy and the compiler-only boundary.
 - `README.md` — fork scope, status, usage, and non-goals.
 - `config.go`, `jade_node.go`, `jade_parse.go`, `jade_lex.go` — current
   emitter/parser/lexer.

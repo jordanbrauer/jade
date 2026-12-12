@@ -52,6 +52,9 @@ build a `Compiler` and bind its `Preprocess` method instead.
 ### FS-aware compiler
 
 ```go
+// Option configures a Compiler.
+type Option func(*Compiler)
+
 // New builds an FS-aware compiler.
 func New(fsys fs.FS, opts ...Option) *Compiler
 
@@ -71,9 +74,12 @@ func (c *Compiler) Preprocess(name string, source []byte) (string, error)
 Requirements:
 
 - `Compile` and `Preprocess` return valid `html/template` source or an error.
+- A nil `fsys` falls back to the OS filesystem, matching the package-level
+  `Parse`/`Preprocess` entry points.
 - Compile errors are `*jade.Error` values (`Name`, `Line`, `Col`, `Msg`, and an
   optional `Err` cause) so callers can report or map them without parsing the
-  message text. A failed compile returns no source.
+  message text. A failed compile returns no source, on the package-level and
+  compiler paths alike.
 - Generated-template parse/execute errors are mapped back to the originating
   Pug file and line where the emitted source retains a source map; unmapped
   positions are reported honestly. The compiler does not build a line map yet,
@@ -90,12 +96,23 @@ Requirements:
 - The optional B dialect is selected explicitly; A-mode output is unchanged
   when B is off. `DialectA` is the zero value and the only dialect the
   package-level `Parse`/`Preprocess` use; `New` without `WithDialect` uses A.
+  A `Dialect` value the compiler does not implement is a `*jade.Error`, never a
+  silent fallback to A.
 - `RuntimeFuncMap` is required when emitted source uses compiler helpers:
   merge it with app funcs before parsing the emitted template. A consumer may
   deliberately override a helper name; the compiler does not mutate a shared
   map.
 
 ## Expression dialects
+
+```go
+type Dialect int
+
+const (
+	DialectA Dialect = iota // default: Go template actions
+	DialectB                // optional Go-expression subset
+)
+```
 
 ### A (default)
 
@@ -201,6 +218,30 @@ Every `.pug`/`.jade` file is an ordinary template: there is no page or include
 marker. The caller decides which compiled template to render (decision-11).
 Layouts and partials are conventions, not compiler metadata.
 
+## Test coverage
+
+The public surface is exercised through the package's exported API in
+[`jade_api_test.go`](../jade_api_test.go) and the executable fixture suite:
+
+- `TestPublicAPIParseAndPreprocess` — `Parse`/`Preprocess` equivalence,
+  execution, and OS-filesystem include resolution;
+- `TestPublicAPIParseDialect` — A/B selection, `RuntimeFuncMap` execution and
+  unknown-dialect diagnostics;
+- `TestPublicAPISafeHTML` — the marker, the `RuntimeFuncMap` helper and the
+  escaped/unescaped boundary;
+- `TestPublicAPICompiler` — `New`, `WithDir`, `WithDialect`, `Compile`, `.pug`
+  includes and raw includes;
+- `TestPublicAPIErrors` — source-located `*jade.Error` values, wrapped
+  `fs.ErrNotExist` and the include extension policy;
+- `TestPublicAPIRuntimeFuncMap` — documented helpers, fresh maps and app-func
+  merging.
+
+Every positive-path test that emits source parses it with stdlib
+`html/template` and executes it; the error-path test asserts that a failed
+compile returns no source. The fixture tests under `testdata/` add the full Pug
+subset, frontend attribute and dialect coverage; see `README.md` for the
+fixture command.
+
 ## Consumer responsibilities
 
 The compiler emits source. The consumer owns everything around it:
@@ -220,6 +261,7 @@ result with stdlib `html/template`, and execute it with fixture data.
 ## Cross-references
 
 - Design and support matrix: [`PLAN.md`](../PLAN.md)
+- Fixture suite: [`README.md`](../README.md#executable-fixture-suite)
 - Decision map: [`decision-map.md`](decision-map.md)
 - Dialect B: [`dialect-b.md`](dialect-b.md)
 - Backlog: `backlog/`

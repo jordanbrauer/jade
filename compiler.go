@@ -87,9 +87,9 @@ func (c *Compiler) Compile(name string, source []byte) (string, error) {
 	return compileTree(t, source)
 }
 
-// Preprocess is the hex/view.Preprocessor-compatible method: it has the
+// Preprocess is a Preprocessor-compatible method: it has the
 // Preprocessor(name string, source []byte) (string, error) shape, so a compiler
-// can be bound directly with view.WithPreprocessor(".pug", compiler.Preprocess).
+// can be bound directly to a view engine's preprocessor hook.
 func (c *Compiler) Preprocess(name string, source []byte) (string, error) {
 	return c.Compile(name, source)
 }

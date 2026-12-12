@@ -18,9 +18,10 @@ import (
 	"github.com/jordanbrauer/jade"
 )
 
-// preprocessor mirrors hex/view.Preprocessor. Both the package-level
-// Preprocess function and (*jade.Compiler).Preprocess must stay assignable to
-// it, so a hex adapter only has to change which function it uses.
+// preprocessor mirrors a view engine's Preprocessor hook. Both the
+// package-level Preprocess function and (*jade.Compiler).Preprocess must stay
+// assignable to it, so a consumer adapter only has to change which function it
+// uses.
 type preprocessor func(name string, source []byte) (string, error)
 
 // compileFromFS compiles name through c, using the fixture bytes on fsys.
@@ -451,7 +452,7 @@ func TestCompilerHasNoPageMarker(t *testing.T) {
 
 // TestPreprocessCompatibility covers decision-3 and AC4: the package-level
 // Preprocess keeps working for callers without an FS, its output matches
-// Parse, and both it and the Compiler method satisfy hex/view.Preprocessor.
+// Parse, and both it and the Compiler method satisfy the preprocessor shape.
 func TestPreprocessCompatibility(t *testing.T) {
 	root := fixtureRoot(t)
 	fsys := fixtureFS(t)

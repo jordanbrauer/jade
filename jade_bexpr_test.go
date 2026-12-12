@@ -22,8 +22,8 @@ type bUser struct {
 
 func (u bUser) Greeting(prefix string) string { return prefix + ", " + u.Name }
 
-// bDialectFuncs are the application funcs a B template can call by name. In
-// hex these would come from view.WithFuncs, merged after RuntimeFuncMap.
+// bDialectFuncs are the application funcs a B template can call by name. In a
+// consumer these would come from the view engine, merged after RuntimeFuncMap.
 func bDialectFuncs() template.FuncMap {
 	return template.FuncMap{"Upper": strings.ToUpper}
 }

@@ -70,9 +70,10 @@ func compileTree(t *tree, text []byte) (string, error) {
 }
 
 // Preprocess compiles Pug source without a caller-supplied filesystem, which is
-// the shape hex/view's Preprocessor expects. It is equivalent to Parse:
-// includes and extends that are not absolute resolve against the OS filesystem
-// via ReadFunc. Callers that load templates from an embed.FS or an overlay
+// the shape a view engine's Preprocessor hook expects. It is equivalent to
+// Parse: includes and extends that are not absolute resolve against the OS
+// filesystem via ReadFunc. Callers that load templates from an embed.FS or an
+// overlay
 // should build a Compiler with New and bind its Preprocess method instead.
 func Preprocess(name string, source []byte) (string, error) {
 	return Parse(name, source)

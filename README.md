@@ -4,7 +4,7 @@
 fixture harness, source-located diagnostics, the FS-aware compiler, frontend
 attribute preservation, the optional B dialect, and the decision-14
 trusted-output markers are implemented. Not yet production-ready and not yet
-tagged for hex adoption.
+tagged for consumer adoption.
 
 `jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
 that compiles a documented **Pug-shaped** template syntax to Go
@@ -219,7 +219,7 @@ go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
 ## Backlog
 
 This repository uses [Backlog.md](backlog/config.yml). Compiler work only —
-hex adoption lives in the hex repository.
+consumer adoption lives in the consumer repository.
 
 ```bash
 backlog task list --plain
@@ -245,9 +245,9 @@ The repo-local Backlog workflows live under `.agents/skills/`:
 - `drive-backlog-run` — owner-invoked orchestration of a bounded milestone run.
 - `groom-backlog` — owner-invoked, report-first backlog reconciliation.
 
-The hex package/generator/manpage/release skills are intentionally not copied:
-they encode hex-specific conventions. Compiler work here uses the PLAN and the
-integration contract instead.
+The consumer repository's package/generator/manpage/release skills are
+intentionally not copied: they encode consumer-specific conventions. Compiler
+work here uses the PLAN and the compiler API contract instead.
 
 ## Development
 
@@ -303,8 +303,8 @@ fixtures.
   questions.
 - [docs/compiler-api.md](docs/compiler-api.md) — compiler API and behavior
   contract.
-- [hex](https://github.com/jordanbrauer/hex) — the primary consumer; hex
-  adoption is tracked in the hex repository.
+- Consumer adapters and adoption are tracked in the consumer repository, not
+  here.
 - [Amber](https://github.com/eknkc/amber) — reference for compiling a
   Jade-like syntax and a Go expression subset to `html/template`; not a
   dependency.

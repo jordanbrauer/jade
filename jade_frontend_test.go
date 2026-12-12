@@ -9,7 +9,7 @@ import (
 )
 
 // frontendFixture is the decision-15 fixture: HTMX, Alpine and Tailwind
-// attributes in the forms hex themes use. It is executed with this data so the
+// attributes in the forms real themes use. It is executed with this data so the
 // dialect A expression attribute on #expression still renders next to the
 // opaque client-side values.
 const frontendFixture = "frontend/interop.pug"
