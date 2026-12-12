@@ -30,11 +30,94 @@ func TestParseDiagnostics(t *testing.T) {
 			wantMsg:  "while is not supported; use each ... in ... for iteration",
 		},
 		{
-			name:     "unsupported-case",
-			source:   "case .N\n  when 1\n    p x\n",
+			// case is supported; the malformed shapes are diagnosed instead.
+			// A "when" outside a case block points at the branch value.
+			name:     "case-when-outside-case",
+			source:   "p x\nwhen 1\n  p a\n",
+			wantLine: 2,
+			wantCol:  6,
+			wantMsg:  `"when" must be a direct child of a case block`,
+		},
+		{
+			name:     "case-default-outside-case",
+			source:   "p x\ndefault\n  p a\n",
+			wantLine: 2,
+			wantCol:  1,
+			wantMsg:  `"default" must be a direct child of a case block`,
+		},
+		{
+			name:     "case-without-when",
+			source:   "case .N\n  default\n    p a\n",
 			wantLine: 1,
 			wantCol:  6,
-			wantMsg:  "case is not supported",
+			wantMsg:  "case needs at least one when branch",
+		},
+		{
+			name:     "case-body-is-not-a-branch",
+			source:   "case .N\n  p x\n",
+			wantLine: 2,
+			wantCol:  3,
+			wantMsg:  "case body must be a when or default branch",
+		},
+		{
+			name:     "case-when-without-value",
+			source:   "case .N\n  when\n    p x\n",
+			wantLine: 2,
+			wantCol:  7,
+			wantMsg:  "when is missing a value",
+		},
+		{
+			name:     "case-when-multiple-values",
+			source:   "case .N\n  when 1, 2\n    p x\n",
+			wantLine: 2,
+			wantCol:  8,
+			wantMsg:  "multiple when values are not supported",
+		},
+		{
+			name:     "case-when-after-default",
+			source:   "case .N\n  when 1\n    p a\n  default\n    p b\n  when 2\n    p c\n",
+			wantLine: 6,
+			wantCol:  8,
+			wantMsg:  "when after default is unreachable",
+		},
+		{
+			name:     "case-duplicate-default",
+			source:   "case .N\n  when 1\n    p a\n  default\n    p b\n  default\n    p c\n",
+			wantLine: 6,
+			wantCol:  3,
+			wantMsg:  "duplicate default branch in case block",
+		},
+		{
+			name:     "case-empty-head",
+			source:   "case\n  when 1\n    p x\n",
+			wantLine: 1,
+			wantCol:  5,
+			wantMsg:  "case needs a condition",
+		},
+		{
+			// A lexer error inside a case body is reported as itself instead of
+			// being masked by the case-body shape diagnostic.
+			name:     "case-body-indentation",
+			source:   "case .N\n    when 1\n  default\n    p x\n",
+			wantLine: 3,
+			wantCol:  3,
+			wantMsg:  "inconsistent indentation: 2 space(s) does not continue an enclosing line",
+		},
+		{
+			// A lexer error at a branch depth is reported as itself; without the
+			// itemError arm it would be mislabelled as a case-body shape error.
+			name:     "case-branch-level-lexer-error",
+			source:   "case .N\n  when 1\n    p a\n  = \n",
+			wantLine: 4,
+			wantCol:  5,
+			wantMsg:  "buffered code is missing an expression",
+		},
+		{
+			name:     "case-comment-between-branches",
+			source:   "case .N\n  when 1\n    p a\n  // note\n  when 2\n    p b\n",
+			wantLine: 4,
+			wantCol:  5,
+			wantMsg:  "a comment cannot appear directly inside a case block",
 		},
 		{
 			name:     "unsupported-attr-spread",

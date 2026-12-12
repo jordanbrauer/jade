@@ -133,6 +133,29 @@ Included and extended files inherit the selecting template's dialect. A B
 diagnostic raised inside one of those files names that file and its own line and
 column, not the page that pulled it in.
 
+### `case` / `when`
+
+`case` is a server-side switch in both dialects, and B applies the same
+translation to its head and its `when` values as to any other expression, so
+bare identifiers and loop variables work:
+
+```pug
+case Status
+  when "draft"
+    p Draft
+  when "live"
+    p Live
+  default
+    p Other
+```
+
+That emits `{{ $__case1 := .Status }}{{ if eq $__case1 ("draft") }}...{{ else
+if eq $__case1 ("live") }}...{{ else }}...{{ end }}`. A `when` value B cannot
+translate (for example a function literal) is a source-located diagnostic at the
+`when` line, not an execution error. See
+[`compiler-api.md`](compiler-api.md#case--when--default) for the semantics both
+dialects share.
+
 ## Go semantics, not JavaScript
 
 - Numbers keep their Go dynamic types. Operands must have the same type:

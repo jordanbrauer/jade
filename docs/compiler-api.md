@@ -142,6 +142,66 @@ are source-located diagnostics. See [`dialect-b.md`](dialect-b.md).
 Select B with `jade.ParseDialect(..., jade.DialectB)` or
 `jade.New(fsys, jade.WithDialect(jade.DialectB))`.
 
+## `case` / `when` / `default`
+
+`case` is a server-side switch, not JavaScript. It compiles to an equality
+chain over one captured value and `html/template` selects the branch when the
+template executes:
+
+```pug
+case .Status
+  when 'draft'
+    p Draft
+  when 'live'
+    p Live
+  default
+    p Other
+```
+
+```html
+{{ $__case1 := .Status }}{{ if eq $__case1 ("draft") }}<p>Draft</p>
+{{ else if eq $__case1 ("live") }}<p>Live</p>{{ else }}<p>Other</p>{{ end }}
+```
+
+Semantics:
+
+- The case expression is evaluated **once** (the template-variable capture),
+  not once per branch.
+- String, int and bool case values are the documented shapes; any Go-comparable
+  value of the same type as the case expression works. Comparisons use
+  `html/template`'s `eq` built-in, so they are Go equality: no JavaScript
+  fallthrough, no `==` coercion of `1` to `"1"`, and no truthiness shortcut.
+  Only the first matching branch renders; a case needs no `break`.
+- `default` is optional, exactly as in Pug. A case without a default renders
+  nothing when no `when` matches; it does not fall through to surrounding
+  markup.
+- `when` values are expressions in the active dialect: Go template operands in
+  A (single-quoted values are Pug strings), the Go-expression subset in B. They
+  resolve `each` and mixin variables through the binding pass, and a nested
+  `case` inherits the enclosing scope. As everywhere in dialect A, a case head
+  or `when` value is emitted as a template action and is not syntax-checked by
+  the compiler: a malformed A expression (`when 1 2`) is rejected by
+  `html/template` when it parses the emitted source, not at compile time.
+- Because the case expression is untyped at compile time, equality is checked
+  when the template executes: a case value that is not comparable with a `when`
+  value (for example a slice, or an `int` against a string) is an
+  `html/template` execution error (`incompatible types for comparison`), never a
+  silent match or a wrong branch.
+- A case needs at least one `when` branch. Malformed shapes - a `when`/`default`
+  that is not a direct child of a case, a case with no `when`, a body that is not
+  a branch, a comment between branches, a missing `when` value, several values
+  in one `when` (`when 1, 2`), a duplicate `default`, or a `when` after
+  `default` - are source-located `*jade.Error` diagnostics with no emitted
+  source.
+- The generated variable name (`$__case1`, `$__case2`, ...) is reserved: the
+  compiler avoids loop and mixin bindings that are already visible, but an
+  author variable spelled like one of those names can still be shadowed.
+- No runtime helper is needed: `case` works with stdlib `html/template` alone,
+  even when `safeHTML` is not registered.
+
+The matrix row is proven by `testdata/matrix/case.pug` (executed by
+`jade_matrix_test.go`) and `jade_case_test.go`.
+
 ## Trusted output (decision-14)
 
 Escaping stays `html/template`'s job. `#{expr}` and `= expr` keep contextual

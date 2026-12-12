@@ -357,7 +357,7 @@ source-located diagnostic and the row links the m-6 task that will add it.
 | `each ... else` | yes | Go `range`/`else` |
 | `for val in expr` | yes | Pug synonym for `each` |
 | `while expr` | deferred | m-6 TASK-20 evaluation; no Go template equivalent |
-| `case expr` / `when` / `default` | deferred | m-6 TASK-11; source-located diagnostic |
+| `case expr` / `when` / `default` | yes | server-side equality chain over one captured value: `{{ $v := expr }}{{ if eq $v (...) }}`; string/int/bool values, several `when` branches, optional `default`, nested `case`; Go equality via `eq` (no JavaScript fallthrough or coercion); a case needs at least one `when`; malformed shapes are source-located diagnostics |
 | mixins with args | yes | inline expansion with scoped `$param := arg` |
 | rest mixin parameters `...args` | deferred | m-6 TASK-14; source-located diagnostic |
 | mixin blocks | deferred | m-6 TASK-12; source-located diagnostic |
@@ -909,7 +909,7 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 ## 10. Open questions
 
-Deferred Pug feature questions are tracked in m-6 TASK-11..TASK-20; this list
+Deferred Pug feature questions are tracked in m-6 TASK-12..TASK-20; this list
 is limited to decisions that still affect the supported v1 compiler.
 
 1. **Theme overlays:** how do includes across overlaid theme layers resolve,

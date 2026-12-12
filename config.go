@@ -21,7 +21,6 @@ var (
 
 	cond__if     = "{{ if %s }}"
 	cond__unless = "{{ if not %s }}"
-	cond__case   = "{{/* switch %s */}}"
 	cond__while  = "{{ range %s }}"
 	cond__for    = "{{ range %s := %s }}"
 	cond__for_kv = "{{ range %s, %s := %s }}"
@@ -34,9 +33,21 @@ var (
 	code__unescaped = "{{ safeHTML (%s) }}"
 	code__else      = "{{ else }}"
 	code__else_if   = "{{ else if %s }}"
-	code__case_when = "{{/* case %s: */}}"
-	code__case_def  = "{{/* default: */}}"
 	code__mix_block = "{{/* block */}}"
+
+	// A Pug case block compiles to an equality chain over one captured value,
+	// because html/template has no switch. cond__case declares the template
+	// variable that holds the case expression (evaluated once) and opens the
+	// chain with the first when test; code__case_when appends the remaining
+	// tests and code__case_def opens the optional default body. Comparisons use
+	// the html/template eq built-in, so they are Go equality, never JavaScript
+	// coercion, and there is no fallthrough. An override must keep the operand
+	// order: cond__case takes the variable name, the case expression, the same
+	// variable name and the first when value; code__case_when takes the variable
+	// name and one when value.
+	cond__case      = "{{ $%s := %s }}{{ if eq $%s (%s) }}"
+	code__case_when = "{{ else if eq $%s (%s) }}"
+	code__case_def  = "{{ else }}"
 
 	text__str     = "%s"
 	text__comment = "<!--%s -->"
@@ -369,4 +380,5 @@ const (
 	nodeDoctype
 	nodeMixin
 	nodeBlock
+	nodeCase
 )

@@ -434,8 +434,6 @@ func (l *condNode) WriteIn(b io.Writer) {
 		fmt.Fprintf(b, cond__if, l.cond)
 	case itemUnless:
 		fmt.Fprintf(b, cond__unless, l.cond)
-	case itemCase:
-		fmt.Fprintf(b, cond__case, l.cond)
 	case itemWhile:
 		fmt.Fprintf(b, cond__while, l.cond)
 	case itemFor, itemEach, itemForIfNotContain:
@@ -504,6 +502,137 @@ func (l *condNode) Copy() node {
 //
 //
 
+// caseNode is one Pug `case` block: a case expression, one or more when
+// branches, and an optional default branch.
+//
+// The construct is a server-side switch, not JavaScript. html/template has no
+// switch action, so emission is an equality chain over a single captured
+// value:
+//
+//	{{ $__case1 := .Status }}{{ if eq $__case1 ("draft") }}
+//	...
+//	{{ else if eq $__case1 ("live") }}
+//	...
+//	{{ else }}
+//	...
+//	{{ end }}
+//
+// The case expression is evaluated once (the variable capture), comparisons use
+// the html/template eq built-in (Go equality, never JavaScript coercion), and
+// there is no fallthrough: only the first matching branch renders. A case with
+// no default branch renders nothing when no when matches, which is the Pug
+// behaviour. A runtime value that is not comparable with a when value is an
+// html/template execution error, never silently wrong output; the compiler
+// cannot know a caller's data type at compile time.
+type caseNode struct {
+	nodeType
+	pos
+	tr         *tree
+	cond       string // case expression, resolved by the binding pass
+	Branches   []*caseBranch
+	Default    []node
+	hasDefault bool   // a default branch was written, even if its body is empty
+	varName    string // emission-time template variable, allocated per emission
+}
+
+// caseBranch is one when branch: the expression to compare against the case
+// expression, and the body rendered when it matches.
+type caseBranch struct {
+	pos   pos
+	cond  string // when value expression, resolved by the binding pass
+	Nodes []node
+}
+
+func (t *tree) newCase(pos pos, cond string) *caseNode {
+	return &caseNode{tr: t, nodeType: nodeCase, pos: pos, cond: cond}
+}
+
+func (l *caseNode) appendWhen(br *caseBranch) {
+	l.Branches = append(l.Branches, br)
+}
+
+func (l *caseNode) appendDefault(ns []node) {
+	l.hasDefault = true
+	l.Default = append(l.Default, ns...)
+}
+
+func (l *caseNode) tree() *tree {
+	return l.tr
+}
+
+func (l *caseNode) String() string {
+	var b = new(bytes.Buffer)
+	l.WriteIn(b)
+	return b.String()
+}
+
+func (l *caseNode) WriteIn(b io.Writer) {
+	if len(l.Branches) == 0 {
+		l.tr.fail(l.pos, "case has no when branch")
+	}
+	if l.varName == "" {
+		// The binding pass allocates one variable per case block before
+		// emission; an empty name means a node was emitted without it.
+		l.tr.fail(l.pos, "case node %q was not bound", l.cond)
+	}
+	fmt.Fprintf(b, cond__case, l.varName, l.expr(l.cond), l.varName, l.expr(l.Branches[0].cond))
+	writeNodes(b, l.Branches[0].Nodes)
+	for _, br := range l.Branches[1:] {
+		fmt.Fprintf(b, code__case_when, l.varName, l.expr(br.cond))
+		writeNodes(b, br.Nodes)
+	}
+	if l.hasDefault {
+		fmt.Fprint(b, code__case_def)
+		writeNodes(b, l.Default)
+	}
+	fmt.Fprint(b, cond__end)
+}
+
+// expr prepares the case expression or one when value for emission. Dialect A
+// source goes through filterString like every other A-mode expression (so
+// `when 'draft'` keeps Pug's single-quote spelling); dialect B has already been
+// translated by the binding pass.
+func (l *caseNode) expr(src string) string {
+	if l.tr.dialect == DialectB {
+		return src
+	}
+	return filterString(src)
+}
+
+func writeNodes(b io.Writer, ns []node) {
+	for _, n := range ns {
+		n.WriteIn(b)
+	}
+}
+
+func (l *caseNode) CopyCase() *caseNode {
+	if l == nil {
+		return nil
+	}
+	n := l.tr.newCase(l.pos, l.cond)
+	n.hasDefault = l.hasDefault
+	for _, br := range l.Branches {
+		n.appendWhen(&caseBranch{pos: br.pos, cond: br.cond, Nodes: copyNodes(br.Nodes)})
+	}
+	n.Default = copyNodes(l.Default)
+	return n
+}
+
+func (l *caseNode) Copy() node {
+	return l.CopyCase()
+}
+
+func copyNodes(ns []node) []node {
+	out := make([]node, len(ns))
+	for i, n := range ns {
+		out[i] = n.Copy()
+	}
+	return out
+}
+
+//
+//
+
 type codeNode struct {
 	nodeType
 	pos
@@ -559,14 +688,6 @@ func (t *codeNode) WriteIn(b io.Writer) {
 		fmt.Fprintf(b, code__else_if, code)
 	case itemForElse:
 		fmt.Fprint(b, code__for_else)
-	case itemCaseWhen:
-		code := string(t.Code)
-		if t.tr.dialect != DialectB {
-			code = filterString(code)
-		}
-		fmt.Fprintf(b, code__case_when, code)
-	case itemCaseDefault:
-		fmt.Fprint(b, code__case_def)
 	case itemMixinBlock:
 		fmt.Fprint(b, code__mix_block)
 	default:

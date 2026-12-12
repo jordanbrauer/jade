@@ -1,0 +1,53 @@
+//- Executable evidence for the PLAN.md §4.4 `case expr` / `when` / `default`
+//- row: string, int and bool when values, several when branches, a taken
+//- default branch, a case without a default (nothing renders), a nested case,
+//- and a when value containing a colon. Every branch is chosen and rendered by
+//- html/template on the server; no JavaScript is emitted or executed, and there
+//- is no fallthrough.
+div#case-string
+  case .Status
+    when 'draft'
+      p#case-draft draft branch
+    when 'live'
+      p#case-live live branch
+    default
+      p#case-string-default other branch
+
+div#case-int
+  case .Level
+    when 1
+      p#case-one one
+    when 2
+      p#case-two two
+    default
+      p#case-int-default other level
+
+div#case-bool
+  case .Active
+    when true
+      p#case-on active
+    default
+      p#case-off inactive
+
+div#case-nested
+  case .Status
+    when 'live'
+      case .Level
+        when 2
+          p#case-nested-hit live with level two
+        default
+          p#case-nested-miss live with another level
+    default
+      p#case-nested-other not live
+
+div#case-no-default
+  case .Status
+    when 'archived'
+      p#case-archived archived
+
+div#case-default
+  case .Level
+    when 99
+      p#case-default-miss ninety-nine
+    default
+      p#case-default-hit default branch

@@ -87,7 +87,15 @@ func (s *scope) bind(name string) string {
 }
 
 // binder walks a parsed tree and applies the binding rules.
-type binder struct{ tree *tree }
+type binder struct {
+	tree *tree
+
+	// caseSeq numbers the template variables allocated for case blocks. The
+	// binder runs once per compilation over the assembled tree (including
+	// included and extended files), so names are unique across the emitted
+	// source instead of restarting in every included file.
+	caseSeq int
+}
 
 // bind runs the binding pass once for the tree. It must happen before emission
 // and after every parse (including includes and extends), because only the
@@ -143,13 +151,25 @@ func (b *binder) node(n node, s *scope) {
 			v.cond = b.expr(v.tr, v.cond, s, v.pos)
 			b.nodes(v.Nodes, s)
 		}
+	case *caseNode:
+		// The case expression and every when value are ordinary expressions in
+		// the active dialect: they resolve loop and mixin variables, and dialect
+		// B translates them (or diagnoses what B does not support). Branch
+		// bodies share the enclosing scope: case introduces no binding.
+		v.varName = b.nextCaseVar(s)
+		v.cond = b.expr(v.tr, v.cond, s, v.pos)
+		for _, br := range v.Branches {
+			br.cond = b.expr(v.tr, br.cond, s, br.pos)
+			b.nodes(br.Nodes, s)
+		}
+		b.nodes(v.Default, s)
 	case *codeNode:
 		// Only code nodes that carry an expression are translated. Control-flow
 		// nodes such as `else` and `each ... else` use the token text as a
 		// keyword, not as an expression, and unbuffered `-` code is emitted as
 		// a template comment.
 		switch v.codeType {
-		case itemCode, itemElse, itemForElse, itemCaseDefault, itemMixinBlock:
+		case itemCode, itemElse, itemForElse, itemMixinBlock:
 			return
 		}
 		v.Code = []byte(b.expr(v.tr, string(v.Code), s, v.pos))
@@ -211,6 +231,22 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 	}
 	b.nodes(n.block, inner)
 	b.nodes(n.Nodes, inner)
+}
+
+// nextCaseVar returns the template variable that holds one emitted case
+// expression. Names are unique across a compilation and never reuse a loop or
+// mixin binding visible at this point, so nested cases, a mixin expanded more
+// than once and a case inside inlined include files neither collide with each
+// other nor with author variables; `$__case<N>` is therefore reserved for the
+// compiler. The result is deterministic for a given source.
+func (b *binder) nextCaseVar(s *scope) string {
+	for {
+		b.caseSeq++
+		cand := "__case" + strconv.Itoa(b.caseSeq)
+		if !s.allocated(cand) {
+			return cand
+		}
+	}
 }
 
 // expr rewrites a Pug expression for emission. Dialect A rewrites references

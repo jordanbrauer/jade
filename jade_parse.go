@@ -74,7 +74,11 @@ func (t *tree) hub(token item) (n node) {
 		case itemFor, itemEach:
 			return t.parseFor(token)
 		case itemCase:
-			t.errorfAt(token, "case is not supported yet; use if/else if")
+			return t.parseCase(token)
+		case itemCaseWhen:
+			t.errorfAt(token, `"when" must be a direct child of a case block`)
+		case itemCaseDefault:
+			t.errorfAt(token, `"default" must be a direct child of a case block`)
 		case itemBlock, itemBlockPrepend, itemBlockAppend:
 			return t.parseBlock(token)
 		case itemMixinCall:
@@ -351,6 +355,108 @@ Loop:
 	}
 	t.backup()
 	return cond
+}
+
+// parseCase parses a Pug case block: one case expression, one or more when
+// branches and an optional default branch. See caseNode for the emitted
+// equality chain; the construct is a server-side switch, not JavaScript.
+//
+// Every malformed shape is a source-located diagnostic rather than silently
+// dropped or wrongly emitted output: a case with no when branch, a when after
+// the default, a missing when value, several values in one when, a comment at
+// branch level, and anything else directly inside the case body. A when
+// or default outside a case block is diagnosed where it appears (hub).
+func (t *tree) parseCase(tk item) node {
+	var (
+		deep = tk.depth
+		c    = t.newCase(tk.pos, tk.val)
+	)
+	for {
+		token := t.nextNonSpace()
+		if token.depth <= deep {
+			// A dedent, a sibling at the case's own level, or EOF ends the block.
+			// Backup so the caller sees the token again.
+			t.backup()
+			break
+		}
+		switch token.typ {
+		case itemCaseWhen:
+			if c.hasDefault {
+				t.errorfAt(token, `when after default is unreachable; write the default branch last`)
+			}
+			if strings.TrimSpace(token.val) == "" {
+				t.errorfAt(token, "when is missing a value")
+			}
+			if hasTopLevelComma(token.val) {
+				t.errorfAt(token, `multiple when values are not supported; write one when branch per value`)
+			}
+			c.appendWhen(&caseBranch{pos: token.pos, cond: token.val, Nodes: t.parseCaseBody(token)})
+		case itemCaseDefault:
+			if c.hasDefault {
+				t.errorfAt(token, "duplicate default branch in case block")
+			}
+			c.appendDefault(t.parseCaseBody(token))
+		case itemError:
+			// A lexer error (for example inconsistent indentation) must surface as
+			// itself, not as a case-body shape error that hides the real problem.
+			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
+		case itemComment:
+			t.errorfAt(token, "a comment cannot appear directly inside a case block; move it above the case or inside a branch")
+		default:
+			t.errorfAt(token, "case body must be a when or default branch, not %q", token.val)
+		}
+	}
+	if len(c.Branches) == 0 {
+		t.errorfAt(tk, "case needs at least one when branch")
+	}
+	return c
+}
+
+// parseCaseBody collects the body of one when or default branch: every node
+// indented deeper than the branch head.
+func (t *tree) parseCaseBody(head item) []node {
+	var nodes []node
+	for {
+		token := t.nextNonSpace()
+		if token.depth <= head.depth {
+			t.backup()
+			return nodes
+		}
+		nodes = append(nodes, t.hub(token))
+	}
+}
+
+// hasTopLevelComma reports whether s has a comma outside quotes and brackets.
+// Pug allows `when a, b` to mean several candidate values; the compiler
+// supports one value per when branch, so the shape is diagnosed instead of
+// emitting an expression that html/template would reject.
+func hasTopLevelComma(s string) bool {
+	var (
+		depth int
+		quote byte
+	)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == '\\' && quote != '`' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '(' || c == '[' || c == '{':
+			depth++
+		case c == ')' || c == ']' || c == '}':
+			if depth > 0 {
+				depth--
+			}
+		case c == ',' && depth == 0:
+			return true
+		}
+	}
+	return false
 }
 
 func (t *tree) parseMixin(tk item) *mixinNode {

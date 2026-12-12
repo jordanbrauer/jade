@@ -73,6 +73,9 @@ func matrixData() map[string]any {
 		"Empty":     []string{},
 		"Keyed":     []string{"one", "two"},
 		"Count":     3,
+		"Status":    "live",
+		"Level":     2,
+		"Active":    true,
 		"Script":    template.JS(`[{"name":"Ada"}]`),
 		"URL":       "/u?a=1&b=2",
 		"Title":     "Prepend",
@@ -223,6 +226,24 @@ var supportMatrixEvidence = []matrixEvidence{
 		fixture: "matrix/supported.pug",
 		data:    matrixData(),
 		want:    []string{`<p id="unless">unless-branch</p>`},
+	},
+	{
+		// String, int and bool when values, several when branches, a default
+		// branch, a nested case, and a case without a default. html/template
+		// picks the branch on the server; no JavaScript is emitted.
+		feature: featureCase,
+		fixture: "matrix/case.pug",
+		data:    matrixData(),
+		want: []string{
+			`<div id="case-string"><p id="case-live">live branch</p></div>`,
+			`<div id="case-int"><p id="case-two">two</p></div>`,
+			`<div id="case-bool"><p id="case-on">active</p></div>`,
+			`<div id="case-nested"><p id="case-nested-hit">live with level two</p></div>`,
+			// No when matches and there is no default branch: nothing renders.
+			`<div id="case-no-default"></div>`,
+			// No when matches and a default branch exists: the default renders.
+			`<div id="case-default"><p id="case-default-hit">default branch</p></div>`,
+		},
 	},
 	{
 		feature: featureEach,

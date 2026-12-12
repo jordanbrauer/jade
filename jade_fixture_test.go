@@ -353,7 +353,6 @@ type unsupportedFixture struct {
 
 var unsupportedFixtures = []unsupportedFixture{
 	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2, feature: featureWhile, task: "TASK-20"},
-	{path: "unsupported/case.pug", wantErr: "case is not supported", wantLine: 1, feature: featureCase, task: "TASK-11"},
 	{path: "unsupported/mixin-block.pug", wantErr: "mixin blocks are not supported", wantLine: 3, feature: featureMixinBlocks, task: "TASK-12"},
 	{path: "unsupported/attr-spread.pug", wantErr: "&attributes is not supported", wantLine: 1, feature: featureAttrSpread, task: "TASK-15"},
 	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},

@@ -476,7 +476,7 @@ func lexTagName(l *lexer) stateFn {
 				case itemCaseWhen:
 					l.skipSpaces()
 					l.ignore()
-					l.toStopRune(':', true)
+					l.toStopColon()
 					l.emit(w)
 					return lexAfterTag
 				default:
@@ -741,6 +741,43 @@ func (l *lexer) toClosingQuote(q rune) {
 		case r == q:
 			return
 		case r == eof || r == '\r' || r == '\n':
+			l.backup()
+			return
+		}
+	}
+}
+
+// toStopColon consumes a `when` head up to the colon that may open an inline
+// branch body, the end of the line, or EOF. A colon inside a quoted string or a
+// bracket group is part of the when value (`when '10:30'`), not the body
+// separator.
+func (l *lexer) toStopColon() {
+	var (
+		quote rune
+		depth int
+	)
+	for {
+		r := l.next()
+		switch {
+		case r == eof || r == '\r' || r == '\n':
+			l.backup()
+			return
+		case quote != 0:
+			switch {
+			case r == '\\' && quote != '`':
+				l.next()
+			case r == quote:
+				quote = 0
+			}
+		case r == '"' || r == '\'' || r == '`':
+			quote = r
+		case r == '(' || r == '[' || r == '{':
+			depth++
+		case r == ')' || r == ']' || r == '}':
+			if depth > 0 {
+				depth--
+			}
+		case r == ':' && depth == 0:
 			l.backup()
 			return
 		}

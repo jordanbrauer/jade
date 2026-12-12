@@ -46,8 +46,9 @@ No fork compiler task is currently gated by a proposed decision.
   covered by TASK-4: `safeHTML` is in `RuntimeFuncMap`, `!{}`/`!=` are tested
   in text, attribute, and script contexts, and attribute-value interpolation is
   a TASK-19 diagnostic.
-- **Deferred Pug gaps:** m-6 TASK-11..TASK-20 are the deliberately deferred
-  constructs. TASK-4 owns the v1 matrix and decision-14 coverage; the matrix is
+- **Deferred Pug gaps:** m-6 TASK-12..TASK-20 are the deliberately deferred
+  constructs; TASK-11 (`case`/`when`/`default`) shipped and its matrix row is
+  `yes`. TASK-4 owns the v1 matrix and decision-14 coverage; the matrix is
   machine-checked by `jade_matrix_test.go`, and every deferred/rejected row has
   a source-located diagnostic fixture tied to its m-6 task.
 - **Canonical extension:** decision-12 makes `.pug` canonical. README, PLAN,
