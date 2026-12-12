@@ -20,7 +20,7 @@ Read before doing anything else:
 
 - `AGENTS.md` — Backlog workflow rules
 - `PLAN.md` — compiler scope, Pug subset, A/B expression design, risks
-- `docs/hex-integration.md` — compiler/view ownership and API contract
+- `docs/compiler-api.md` — compiler API contract
 - `backlog task view TASK-N --plain` — the whole ticket, including dependencies
 - the fork decision the ticket names (`backlog decision list --plain`)
 - the source, tests and `testdata/` fixtures for the area you touch
@@ -55,7 +55,7 @@ Selection rules:
 - If the user named a ticket, that is the ticket — still verify dependencies
   are `Done`.
 - Otherwise take the earliest active milestone in order: `m-1` Parser parity,
-  `m-2` HTML renderer, `m-3` Pug 3 gaps, `m-4` Hex integration, `m-5` Docs and
+  `m-2` HTML renderer, `m-3` Pug 3 gaps, `m-4` Compiler API, `m-5` Docs and
   release. `m-0` is fork hygiene and should already be complete.
 - Within a milestone, prefer chores/tooling that unblock work, then priority,
   then the lowest ordinal.
@@ -78,7 +78,7 @@ Look for a reason **not** to start:
 - staleness: a path, symbol, command or fixture the ticket names no longer
   exists;
 - a `git log --all --grep="TASK-N"` commit that already implements it;
-- an AC that contradicts `PLAN.md`, a decision, another AC, or the compiler/view
+- an AC that contradicts `PLAN.md`, a decision, another AC, or the compiler API
   boundary;
 - a missing capability held by an unfinished task;
 - a product/API decision the owner has not made;
@@ -103,7 +103,7 @@ The plan is numbered, maps to the ACs, and names the fixtures/tests you will add
 - Work in small slices; run the relevant gate after each slice.
 - Keep the emitted source valid `html/template`: test parse **and** execution.
 - Cover both successful rendering and the documented diagnostic path.
-- Preserve the public contract in `docs/hex-integration.md`: `Parse` and
+- Preserve the public contract in `docs/compiler-api.md`: `Parse` and
   `Preprocess(name, source)` stay usable; FS-aware compiler work must not break
   callers without includes.
 - Do not execute JavaScript, generate Go source, or add a hex import.
@@ -159,7 +159,7 @@ own diff. Give it everything it needs:
 - instructions to read the code/tests, **run** the gates and per-AC commands,
   and check for behaviour gaps, invalid emitted templates, test quality (would
   the test fail if behaviour regressed?), scope creep, convention drift, and
-  drift from `PLAN.md`/`docs/hex-integration.md`;
+  drift from `PLAN.md`/`docs/compiler-api.md`;
 - output format: a table `AC | PASS/FAIL/UNVERIFIED | evidence`, then blocking
   findings with `file:line` and a one-line fix; no edits, no commits;
 - "do not load `.agents/skills/drive-backlog-run`; you are a reviewer, not an

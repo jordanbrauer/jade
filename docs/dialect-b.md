@@ -199,7 +199,7 @@ the dialect reaches composed files.
 ## See also
 
 - `PLAN.md` §4.3 (expression rules) and Phase 3 (B).
-- `docs/hex-integration.md` — compiler/view ownership and `RuntimeFuncMap`
+- `docs/compiler-api.md` — compiler API and `RuntimeFuncMap`
   merging.
 - `jade_bexpr.go` (translator), `jade_runtime.go` (helpers),
   `jade_bexpr_test.go` (execution tests).

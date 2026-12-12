@@ -50,11 +50,11 @@ is shipped.
 
 ## 1.1 Repository split and backlog
 
-This repository owns the **compiler**. Hex owns the **view engine and
+This repository owns the **compiler**. Consumers own the **view engine and
 integration**. The boundary is deliberate and is documented in
-[`docs/hex-integration.md`](docs/hex-integration.md):
+[`docs/compiler-api.md`](docs/compiler-api.md):
 
-| Concern | This repo | `hex/view` / `hex/site` |
+| Concern | This repo | Consumer (e.g. `hex/view`) |
 |---|---|---|
 | Pug lexer/parser/AST | yes | |
 | scope/binding and expression translation | yes | |
@@ -64,15 +64,15 @@ integration**. The boundary is deliberate and is documented in
 | template discovery, naming, caching | | yes |
 | funcs, data files, Lua/Teal/Fennel | | yes |
 | HTTP, assets, themes, site pages | | yes |
-| hex adoption, generator option, theme conversion | | yes |
+| consumer adoption, generator option, theme conversion | | yes |
 
-The fork must not import hex. Compiler tests use stdlib `html/template`; hex
-adoption is a separate repository and a separate task.
+The compiler must not import a consumer framework. Compiler tests use stdlib
+`html/template`; consumer adoption lives in the consumer repository.
 
 The fork backlog lives under `backlog/` (`backlog task list --plain`). It holds
-compiler work only. Hex TASK-114/61/85 are cross-references, not fork tasks.
-The canonical hex-side planning map is
-`hex/backlog/docs/designs/doc-10 - Frontend-and-docs-artifact-pipeline.md`.
+compiler work only. Consumer-side adoption tasks (including hex TASK-114/61/85)
+are cross-references, not fork tasks. Hex adoption is tracked in the hex
+repository.
 
 ---
 
@@ -96,7 +96,7 @@ The canonical hex-side planning map is
 | D14 | **Amber is the reference, not a dependency.** Borrow the expression-translator pattern, `each`/range emission, and inheritance/inlining model; do not adopt Amber's syntax, old parser, or global `FuncMap`. | Accepted |
 | D15 | **Client frameworks stay client-side.** HTMX, Alpine, and Tailwind attributes/classes are emitted as opaque HTML; their JavaScript is never executed server-side. Attribute names (`@click`, `:class`, `x-on:`, `hx-on::`) and Tailwind arbitrary values must survive parsing verbatim. | Accepted (fork decision-15) |
 | D16 | **Lua/Teal/Fennel data files can sit next to templates.** A `data.lua`/`data.tl`/`data.fnl` executes at load time and its globals bind into the template: functions become template funcs, variables become template data, Algernon-style. Caching and state pooling are later performance work. | Proposed |
-| D17 | **This repo is the compiler, not the view engine.** It owns Pug syntax, AST, scope/binding, expression translation, and emission to `html/template` source. `hex/view` owns template sets, funcs, data, Lua/Teal/Fennel binding, caching, reload, and integration. | Accepted |
+| D17 | **This repo is the compiler, not the view engine.** It owns Pug syntax, AST, scope/binding, expression translation, and emission to `html/template` source. Consumers own template sets, funcs, data, Lua/Teal/Fennel binding, caching, reload, and integration. | Accepted |
 
 > **Decision numbering:** PLAN D-rows and fork Backlog decision IDs are
 > independent namespaces. Fork decisions 11–17 are not PLAN D11–D17. See
@@ -550,13 +550,14 @@ template action (`- $x := .Value`) or move the logic into a Go/Lua function
 
 Never emit `{{ Error malformed each: ... }}` into the output as upstream does.
 
-### 5.6 What belongs here vs. in hex/view
+### 5.6 What belongs here vs. in a consumer
 
 The fork is a **compiler**: Pug source + a template name + a caller-supplied
 `fs.FS` in; `html/template` source + source-mapped errors out. It knows
-nothing about hex, HTTP, request state, themes, assets, or Lua data files.
+nothing about a consumer framework, HTTP, request state, themes, assets, or Lua
+data files.
 
-| Concern | This repo | `hex/view` (and subpackages) |
+| Concern | This repo | Consumer (e.g. `hex/view`) |
 |---|---|---|
 | Pug lexer/parser/AST | yes | |
 | Pug semantics: tags, attrs, text, comments, doctype | yes | |
@@ -586,11 +587,11 @@ Two consequences worth keeping straight:
 
 - The compiler does not need to know where `button_class` or `brand` comes
   from. In B, `button_class(...)` is emitted as a function call and `brand`
-  as a data field. `hex/view` decides which data file supplied them and how
+  as a data field. The consumer decides which data file supplied them and how
   they merge.
-- The `hex/view/jade` adapter is hex-side and thin: bind the compiler to the
-  FS/root, merge `jade.RuntimeFuncMap`, expose `Preprocess`. No Pug parsing
-  lives in hex.
+- A consumer adapter is thin: bind the compiler to the FS/root, merge
+  `jade.RuntimeFuncMap`, expose `Preprocess`. No Pug parsing lives in the
+  consumer.
 
 ---
 
@@ -641,7 +642,9 @@ and backlog state what this fork is; no codegen path is advertised.
 **Done when:** a loop-bearing theme fixture compiles and renders correctly
 through `hex/view`, and unsupported constructs produce actionable errors.
 
-### Phase 2 — hex adoption (TASK-61)
+### Phase 2 — consumer adoption (hex TASK-61, tracked in hex)
+
+This phase is tracked in the consumer repository, not in this fork backlog.
 
 - Swap `hex/go.mod` and `hex/view/jade/jade.go` to
   `github.com/jordanbrauer/jade`; record the dependency justification.

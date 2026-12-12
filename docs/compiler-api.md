@@ -1,0 +1,225 @@
+# Compiler API
+
+**Status:** standalone compiler; the public surface below is implemented and
+covered by tests. This document is not an ADR and does not replace the consumer's
+own decisions.
+
+`jade` is a standalone Pug-shaped compiler for Go. It turns template source into
+`html/template` source. It does not import a web framework, own template sets,
+serve HTTP, load data files, or execute JavaScript.
+
+```text
+Pug-shaped source  ->  html/template source  ->  HTML
+```
+
+## Public surface
+
+### Package-level entry points
+
+```go
+func Parse(fname string, text []byte) (string, error)
+
+// Preprocess is equivalent to Parse and has the shape a view engine's
+// preprocessor hook expects.
+func Preprocess(name string, source []byte) (string, error)
+
+// ParseDialect compiles one source string with an explicitly selected
+// expression dialect. Parse is ParseDialect(name, source, DialectA).
+func ParseDialect(name string, source []byte, dialect Dialect) (string, error)
+
+// SafeHTML marks a value as trusted HTML for Pug's unescaped output forms
+// (!{expr} and != expr); it returns template.HTML (decision-14).
+func SafeHTML(v any) template.HTML
+
+// RuntimeFuncMap returns the compiler helpers emitted source relies on. It
+// includes safeHTML (needed by A templates that use !{} or !=) and the dialect
+// B helpers (add, sub, mul, div, mod, neg, pos, ternary), as a fresh
+// template.FuncMap for the caller to merge with app funcs before parsing
+// emitted source.
+func RuntimeFuncMap() template.FuncMap
+```
+
+The preprocessor shape is:
+
+```go
+type Preprocessor func(name string, source []byte) (string, error)
+```
+
+`Preprocess` and `Parse` read includes/extends through the OS filesystem via
+`ReadFunc`. Callers with an `embed.FS`, `os.DirFS`, or merged filesystem should
+build a `Compiler` and bind its `Preprocess` method instead.
+
+### FS-aware compiler
+
+```go
+// New builds an FS-aware compiler.
+func New(fsys fs.FS, opts ...Option) *Compiler
+
+// WithDir scopes template names and include resolution to a subtree of fsys.
+func WithDir(dir string) Option
+
+// WithDialect selects DialectA (default) or DialectB. B is never inferred.
+func WithDialect(dialect Dialect) Option
+
+// Compile compiles one template, resolving includes/extends through fsys.
+func (c *Compiler) Compile(name string, source []byte) (string, error)
+
+// Preprocess is the Preprocessor-compatible method.
+func (c *Compiler) Preprocess(name string, source []byte) (string, error)
+```
+
+Requirements:
+
+- `Compile` and `Preprocess` return valid `html/template` source or an error.
+- Compile errors are `*jade.Error` values (`Name`, `Line`, `Col`, `Msg`, and an
+  optional `Err` cause) so callers can report or map them without parsing the
+  message text. A failed compile returns no source.
+- Generated-template parse/execute errors are mapped back to the originating
+  Pug file and line where the emitted source retains a source map; unmapped
+  positions are reported honestly. The compiler does not build a line map yet,
+  so adapter-side mapping of `html/template` errors is still future work
+  (decision-13).
+- The compiler never panics on malformed input and never writes diagnostics
+  into the rendered output.
+- `New` resolves includes/extends relative to the calling template's path over
+  the supplied `fs.FS`; the caller controls overlays. `WithDir` scopes names
+  and resolution to a subtree; diagnostics report resolved paths inside the
+  filesystem.
+- `New` replaces the old upstream `New(name string) *tree` constructor, which
+  was never a documented API. `Parse` remains the standalone entry point.
+- The optional B dialect is selected explicitly; A-mode output is unchanged
+  when B is off. `DialectA` is the zero value and the only dialect the
+  package-level `Parse`/`Preprocess` use; `New` without `WithDialect` uses A.
+- `RuntimeFuncMap` is required when emitted source uses compiler helpers:
+  merge it with app funcs before parsing the emitted template. A consumer may
+  deliberately override a helper name; the compiler does not mutate a shared
+  map.
+
+## Expression dialects
+
+### A (default)
+
+Go template actions:
+
+```pug
+h1= .Title
+if .User.Anonymous
+  p Welcome, guest
+each val, key in .Items
+  li(data-key=key)= val
+```
+
+`#{}` / `=` stay contextually escaped by `html/template`. The supported Pug
+subset and deferred constructs are in [`PLAN.md`](../PLAN.md) §4.4.
+
+### B (explicit)
+
+B is an optional Go-expression front end translated to template funcs. It is
+not JavaScript. Bare identifiers resolve to the data root, `$name` remains a
+template variable, and operators translate to helpers. It supports arithmetic
+(`+ - * / %`), comparisons, boolean logic, unary operators, parentheses,
+selectors, calls, a simple ternary, and bracket access through `index`/`slice`.
+Closures, statements, JavaScript semantics, and other unsupported expressions
+are source-located diagnostics. See [`dialect-b.md`](dialect-b.md).
+
+Select B with `jade.ParseDialect(..., jade.DialectB)` or
+`jade.New(fsys, jade.WithDialect(jade.DialectB))`.
+
+## Trusted output (decision-14)
+
+Escaping stays `html/template`'s job. `#{expr}` and `= expr` keep contextual
+escaping; the unescaped forms are an explicit escape hatch:
+
+- `!{expr}` and `!= expr` compile to `{{ safeHTML (...) }}`; `jade.SafeHTML`
+  marks the value as `template.HTML`, so HTML text is rendered as markup. Plain
+  strings and `template.HTML` values both work.
+- `template.JS` values stay accepted by `#{}`/`=` because html/template honours
+  the type in its context. In a `script`/`style` context `safeHTML` is an
+  HTML-text marker, so html/template JS/CSS-escapes it; for trusted script data
+  keep `template.JS` and use `#{}`.
+- Unescaped attribute values use the same marker but stay restricted:
+  html/template still applies its attribute-context escaper, so a dynamic value
+  cannot inject live markup. A quoted attribute literal with `!=` is
+  author-written static text and is emitted as written. Repeated attributes
+  merge with a space, and an explicit `!=` fragment marks the merged value
+  trusted. The compiler never evaluates client JavaScript.
+- A quoted attribute value containing `#{...}` or `!{...}` is attribute-value
+  interpolation, which is deferred to m-6 TASK-19 and is a source-located
+  diagnostic. Other quoted values remain opaque client-side text; a backtick
+  value keeps `#{...}`/`!{...}` literal when those characters are intended.
+- `safeHTML` is part of `RuntimeFuncMap`; a consumer that renders source using
+  `!{}` or `!=` must merge it.
+
+## Frontend attribute preservation (decision-15)
+
+HTMX, Alpine, and Tailwind attribute names and values are client-side syntax.
+The compiler passes them through and never evaluates client JavaScript:
+
+- every attribute name is emitted as written, including `hx-*`, `x-*`,
+  `@click`, `:class`, `x-on:...`, and `hx-on::...`;
+- Tailwind arbitrary values keep their brackets, parentheses, colons, and
+  quotes;
+- a quoted value is one value: quotes, braces, brackets, parentheses, and
+  colons inside it do not split or end it. A backslash escapes the delimiter
+  quote and is decoded again, because HTML has no backslash escapes; only the
+  delimiter is decoded, so a backslash before the other quote character
+  survives for client-side JavaScript. A quoted value cannot end in a lone
+  backslash: it escapes the closing quote and is reported as an unterminated
+  attribute list;
+- HTML entity encoding is the only transformation of a single- or
+  double-quoted value, so the browser decodes the exact value the template
+  author wrote. The `!=` form is emitted without it;
+- such a value is emitted as attribute text, not converted into a
+  `{{ print ... }}` action, so client expressions are never parsed, translated,
+  or evaluated by the compiler. As everywhere in dialect A, the emitted text is
+  template source: a value that literally contains `{{ ... }}` is a template
+  action;
+- a quoted value containing `#{...}` or `!{...}` is attribute-value
+  interpolation, deferred to m-6 TASK-19 and diagnosed;
+- `testdata/frontend/interop.pug` is the executable fixture.
+  `jade_frontend_test.go` compiles it, parses the emitted source, renders it,
+  and asserts every attribute name and decoded value.
+
+## Includes and extends
+
+Include resolution is implemented over `io/fs`:
+
+- paths resolve relative to the including template;
+- an extensionless `include`/`extends` resolves to `<path>.pug` first, then
+  `<path>.jade` (decision-12);
+- `.js`, `.css`, `.tpl`, and `.md` includes are inlined verbatim; other
+  extensions are rejected with a diagnostic;
+- filters are not supported in v1; `:go` is retired with codegen, and other
+  filters (including `:markdown`) are diagnosed;
+- missing files, include cycles, and `extends` cycles are source-located
+  diagnostics. A missing file's `Err` wraps the underlying `fs` error (for
+  example `fs.ErrNotExist`); a cycle diagnostic names the resolved path chain;
+- `extends`/`block`/`append`/`prepend` compose at compile time and emit valid
+  `html/template` source.
+
+Every `.pug`/`.jade` file is an ordinary template: there is no page or include
+marker. The caller decides which compiled template to render (decision-11).
+Layouts and partials are conventions, not compiler metadata.
+
+## Consumer responsibilities
+
+The compiler emits source. The consumer owns everything around it:
+
+- walking/embedding the template tree and choosing template names;
+- parsing and executing the emitted `html/template` source;
+- registering `template.FuncMap` entries, including `jade.RuntimeFuncMap()`;
+- template data/view models;
+- Lua/Teal/Fennel data files, caching, reload, and live reload;
+- HTTP, assets, themes, and site rendering;
+- path/permission/HTTP security;
+- HTML escaping policy: `html/template` owns it.
+
+The compiler must not import a consumer framework. Tests compile Pug, parse the
+result with stdlib `html/template`, and execute it with fixture data.
+
+## Cross-references
+
+- Design and support matrix: [`PLAN.md`](../PLAN.md)
+- Decision map: [`decision-map.md`](decision-map.md)
+- Dialect B: [`dialect-b.md`](dialect-b.md)
+- Backlog: `backlog/`

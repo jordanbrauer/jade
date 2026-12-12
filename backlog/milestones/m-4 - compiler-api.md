@@ -1,6 +1,6 @@
 ---
 id: m-4
-title: "Hex integration"
+title: "Compiler API"
 ---
 
 ## Description

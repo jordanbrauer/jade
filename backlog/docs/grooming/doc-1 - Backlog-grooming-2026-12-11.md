@@ -3,7 +3,7 @@ id: doc-1
 title: Backlog grooming 2026-12-11
 type: other
 created_date: '2026-12-11T20:15:00Z'
-updated_date: '2026-12-11T23:36:00Z'
+updated_date: '2026-12-12T00:08:00Z'
 ---
 # Backlog grooming 2026-12-11
 
@@ -82,3 +82,12 @@ accepted records match the settled policy.
 
 1. decision-13 generated html/template runtime-error mapping is still not covered by TASK-7 ACs.
 2. TASK-4's implementation of safeHTML/attribute restrictions and the mixed =/!= bug is the last m-3 work.
+
+## Standalone API cleanup
+
+- Renamed docs/hex-integration.md to docs/compiler-api.md.
+- Rewrote the document as a consumer-agnostic compiler API contract: entry points, FS include/extends behavior, dialect selection, RuntimeFuncMap/safeHTML, diagnostics, trusted-output and frontend-attribute rules, and template-set semantics.
+- Removed hex-specific ownership/adoption/checklist content; hex adoption remains tracked in the hex backlog.
+- Rescoped TASK-9 to “Publish the standalone compiler API”.
+- Renamed m-4 from “Hex integration” to “Compiler API”; updated README, PLAN, docs/dialect-b.md and the agent skills to the new doc/milestone names.
+- Updated README wording so the compiler is described as a standalone library, not a hex-specific contract.

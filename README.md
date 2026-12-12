@@ -33,7 +33,7 @@ Pug-shaped source  ->  html/template source  ->  HTML
   (decision-14), while `#{}` and `=` stay contextually escaped.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
   caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
-- A library that hex can consume through a thin adapter.
+- A standalone library any Go program can consume through a thin adapter.
 
 ## What this is not
 
@@ -43,8 +43,8 @@ Pug-shaped source  ->  html/template source  ->  HTML
   constructs with source-located diagnostics.
 - Not a replacement for `html/template`'s escaping or Go's expression
   semantics.
-- Not the hex view engine. `hex/view` owns template sets, funcs, data files,
-  Lua/Teal/Fennel integration, caching and site rendering.
+- Not a view engine. Consumers own template sets, funcs, data files,
+  Lua/Teal/Fennel integration, caching, and site rendering.
 
 ## Why fork
 
@@ -56,8 +56,8 @@ the compile-to-`html/template` architecture.
 
 See [`PLAN.md`](PLAN.md) for the design and the supported Pug subset,
 [`docs/decision-map.md`](docs/decision-map.md) for decision statuses and
-grooming questions, and [`docs/hex-integration.md`](docs/hex-integration.md) for
-the compiler/view boundary.
+grooming questions, and [`docs/compiler-api.md`](docs/compiler-api.md) for the
+compiler API and behavior contract.
 
 ## Current usage
 
@@ -108,11 +108,9 @@ if err != nil {
 	panic(err)
 }
 
-// The method matches hex/view's Preprocessor shape (hex/view side abbreviated).
-engine, err := view.New(viewsFS,
-	view.WithPreprocessor(".pug", compiler.Preprocess),
-	view.WithPreprocessor(".jade", compiler.Preprocess),
-)
+// Bind the method to a standard preprocessor shape in the consumer:
+type Preprocessor func(name string, source []byte) (string, error)
+var preprocess Preprocessor = compiler.Preprocess
 ```
 
 `Compile` and `Preprocess` return the same source. Extensionless paths prefer
@@ -235,7 +233,7 @@ The milestones map to the PLAN phases:
 - Parser parity
 - HTML renderer
 - Pug 3 gaps
-- Hex integration
+- Compiler API
 - Docs and release
 
 ## Agent workflow
@@ -303,10 +301,10 @@ fixtures.
   table, `RuntimeFuncMap` and unsupported expressions.
 - [docs/decision-map.md](docs/decision-map.md) — decision statuses and grooming
   questions.
-- [docs/hex-integration.md](docs/hex-integration.md) — compiler API and hex
-  ownership boundary.
-- [hex](https://github.com/jordanbrauer/hex) — the framework that consumes
-  this compiler.
+- [docs/compiler-api.md](docs/compiler-api.md) — compiler API and behavior
+  contract.
+- [hex](https://github.com/jordanbrauer/hex) — the primary consumer; hex
+  adoption is tracked in the hex repository.
 - [Amber](https://github.com/eknkc/amber) — reference for compiling a
   Jade-like syntax and a Go expression subset to `html/template`; not a
   dependency.

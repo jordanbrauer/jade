@@ -17,7 +17,7 @@ milestone list --plain`:
 - `m-1` Parser parity
 - `m-2` HTML renderer
 - `m-3` Pug 3 gaps
-- `m-4` Hex integration
+- `m-4` Compiler API
 - `m-5` Docs and release
 
 Do not start `m-5` release work unless the owner explicitly asked for it.
@@ -127,7 +127,7 @@ If the ticket touches CI, also run `actionlint .github/workflows/ci.yml` when
 available.
 
 Then read the non-test diff (`git show HEAD -- <source paths>`) and check it
-against the ACs, `PLAN.md`, and `docs/hex-integration.md`. Re-run one claimed
+against the ACs, `PLAN.md`, and `docs/compiler-api.md`. Re-run one claimed
 runtime check yourself — a `go test -run …`, a compile/parse/execute fixture,
 or a small public-API caller — instead of accepting the ticket's word for it.
 

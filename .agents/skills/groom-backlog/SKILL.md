@@ -44,7 +44,7 @@ one pass should hold.
 
 - `PLAN.md` — compiler scope, locked decisions, Pug subset, A/B design, phases,
   risks, open questions.
-- `docs/hex-integration.md` — compiler/view boundary, public API contract.
+- `docs/compiler-api.md` — compiler API contract.
 - `README.md` — public status, scope, usage, backlog links.
 - `backlog/docs/` — design and grooming records.
 - `backlog/decisions/` — accepted vs proposed decisions.
