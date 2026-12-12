@@ -4,7 +4,7 @@ title: Align the v1 Pug support matrix and trusted-output coverage
 status: Done
 assignee: []
 created_date: '2026-12-08T22:41:00Z'
-updated_date: '2026-12-11T23:55:00Z'
+updated_date: '2026-12-12T17:21:00Z'
 labels:
   - compiler
   - docs
@@ -62,6 +62,8 @@ v1 scope: align the support matrix with actual compiler behavior; cover decision
 Implemented the decision-14 trusted-output path: SafeHTML/safeHTML is in jade.RuntimeFuncMap(), !{} and != emit {{ safeHTML (...) }} in A and B, # {}/= stay escaped. Text, script/style, attribute and quoted-literal contexts are covered by testdata/matrix/trusted.pug plus A/B tests. Fixed the mixed =/!= attribute-flag bug in parseAttributes (each attribute keeps its own flag; regression fixture testdata/matrix/mixed-attrs.pug asserts emitted markers in all four orderings). Attribute-value interpolation in quoted values is now a source-located TASK-19 diagnostic (testdata/unsupported/attr-interpolation.pug), with backtick values left opaque. testdata/v1/dynamicscript.pug now uses #{.UsersJSON} with template.JS because safeHTML is an HTML-text marker and html/template JS-escapes it in a script context. Aligned the PLAN §4.4 matrix (yes/restricted/deferred/rejected), corrected the conditional-boolean-attribute claim to literal-only presence and dynamic string rendering, and added jade_matrix_test.go, which parses the PLAN matrix and enforces execution evidence per supported row and a diagnostic fixture plus m-6 task file per deferred/rejected row. Updated README, docs/hex-integration.md, docs/dialect-b.md and docs/decision-map.md. Gates: gofmt clean, go vet ./..., go build ./..., go test -race -count=1 ./... all pass.
 
 Independent review round 1 found two blocking issues: merged/duplicate attributes with != emitted an invalid single-command safeHTML expression and dropped the duplicate != flag, and a bare boolean after a quoted attribute value produced invalid template source. Both are fixed. tagNode.attr now ORs AttrUesc on merge and unescapedAttrExpr emits safeHTML (print ...) for merged A values; mixed-attrs.pug covers both merge orders, class merge, and A+B tests assert emitted markers and rendered HTML. parseAttributes now flushes a completed quoted value when the next token is a bare attribute name (isBareAttrName), without splitting expression tails such as Count > 2 ? "many" : "few"; supported.pug uses input(type='checkbox' checked) and all B fixtures still pass. Round-2 review: ACs 4/4 PASS, 0 blocking findings. Its non-blocking items N1-N4 were also addressed: a mixin-argument interpolation test pins that TASK-19 diagnostics apply to attributes only; the PLAN literal-attribute note now states the exact separator rule; GolangMode merged unescaped attributes are commented as a diagnosed case; and the mixed fixture path is shared so the orphan check cannot be bypassed. Post-fix gates: gofmt clean, go vet ./..., go build ./..., go test -race -count=1 ./....
+
+Groom 2026-12-12: TASK-13 moved from m-6 to m-7 as Lua-backed L2/L3 work; the matrix test now accepts m-6 or m-7 deferred task links.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

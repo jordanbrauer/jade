@@ -24,7 +24,7 @@ marks the value trusted. Unescaped attribute values use the same marker but are
 a restricted case: `html/template` still applies attribute-context escaping, and
 the mixed `=`/`!=` attribute-flag bug must be fixed or explicitly diagnosed.
 Arbitrary client JavaScript is not executed. Unbuffered `-` raw code is deferred
-to m-6 TASK-13 and is not part of v1.
+to m-7 TASK-13 (Lua L2/L3) and is not part of v1.
 
 ## Consequences
 
@@ -35,4 +35,4 @@ to m-6 TASK-13 and is not part of v1.
 - `safeHTML` is part of the compiler runtime helper surface that hex/view must
   merge when templates use `!{}` or `!=`.
 - Raw `-` code, deeper Pug unescaping, and attribute-value raw injection are
-  deferred to m-6 rather than being approximated.
+  deferred to m-7 (Lua L2/L3) rather than being approximated.

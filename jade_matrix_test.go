@@ -21,7 +21,7 @@ const mixedAttrsFixture = "matrix/mixed-attrs.pug"
 // Matrix feature names. Each constant is the exact first cell of a row in the
 // PLAN.md §4.4 v1 support matrix. The support matrix is parsed from PLAN.md by
 // TestSupportMatrixCoverage, and every deferred/rejected feature is tied to
-// the m-6 task named in that row's notes.
+// the deferred task named in that row's notes (m-6, or m-7 for L2/L3).
 const (
 	featureDoctype              = "`doctype html` and XHTML/legacy variants"
 	featureTags                 = "tags, nested indentation"
@@ -543,13 +543,15 @@ func parseSupportMatrix(t *testing.T) []supportRow {
 	return rows
 }
 
-// taskRef matches the m-6 task link required in a deferred/rejected row.
-var taskRef = regexp.MustCompile(`m-6 (TASK-\d+)`)
+// taskRef matches the deferred task link required in a deferred/rejected row.
+// Most deferred Pug work lives in m-6; Lua L2/L3 work lives in m-7.
+var taskRef = regexp.MustCompile(`m-(6|7) (TASK-\d+)`)
 
-// TestSupportMatrixCoverage proves the matrix, the fixtures and the m-6 tasks
-// cannot drift: every supported/restricted row has execution evidence, every
-// deferred/rejected row has a source-located diagnostic fixture linked to an
-// existing m-6 task, and no evidence or diagnostic exists outside the matrix.
+// TestSupportMatrixCoverage proves the matrix, the fixtures and the deferred
+// tasks cannot drift: every supported/restricted row has execution evidence,
+// every deferred/rejected row has a source-located diagnostic fixture linked to
+// an existing m-6 or m-7 task, and no evidence or diagnostic exists outside the
+// matrix.
 func TestSupportMatrixCoverage(t *testing.T) {
 	rows := parseSupportMatrix(t)
 	byFeature := map[string]supportRow{}
@@ -580,7 +582,7 @@ func TestSupportMatrixCoverage(t *testing.T) {
 		}
 	}
 
-	// Deferred/rejected rows: each needs a diagnostic fixture and an m-6 task.
+	// Deferred/rejected rows: each needs a diagnostic fixture and a deferred task.
 	diagnostics := map[string]unsupportedFixture{}
 	for _, fixture := range unsupportedFixtures {
 		if fixture.feature == "" {
@@ -619,7 +621,7 @@ func TestSupportMatrixCoverage(t *testing.T) {
 		}
 	}
 
-	// Task files must exist and belong to m-6.
+	// Task files must exist and belong to the linked milestone.
 	tasks := backlogTasks(t)
 	for _, row := range rows {
 		switch row.status {
@@ -633,12 +635,16 @@ func TestSupportMatrixCoverage(t *testing.T) {
 		case "deferred", "rejected":
 			match := taskRef.FindStringSubmatch(row.notes)
 			if match == nil {
-				t.Errorf("%s row %q does not link its m-6 task in the notes", row.status, row.feature)
+				t.Errorf("%s row %q does not link its deferred task in the notes", row.status, row.feature)
 				continue
 			}
-			task := match[1]
-			if !tasks[task] {
-				t.Errorf("row %q links %s, which is not an m-6 task file under backlog/tasks", row.feature, task)
+			milestone := "m-" + match[1]
+			task := match[2]
+			got, ok := tasks[task]
+			if !ok {
+				t.Errorf("row %q links %s, which is not a deferred task file under backlog/tasks", row.feature, task)
+			} else if got != milestone {
+				t.Errorf("row %q links %s as %s, but the task belongs to %s", row.feature, task, milestone, got)
 			}
 			fixture, ok := diagnostics[row.feature]
 			if !ok {
@@ -652,16 +658,16 @@ func TestSupportMatrixCoverage(t *testing.T) {
 	}
 }
 
-// backlogTasks returns the task IDs that live in backlog/tasks and belong to
-// milestone m-6, so a matrix row cannot link a task that does not exist.
-func backlogTasks(t *testing.T) map[string]bool {
+// backlogTasks returns the deferred task IDs that live in backlog/tasks and
+// their milestone, so a matrix row cannot link a task that does not exist.
+func backlogTasks(t *testing.T) map[string]string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(repoRoot(t), "backlog", "tasks", "task-*.md"))
 	if err != nil {
 		t.Fatalf("glob backlog tasks: %v", err)
 	}
 	idPattern := regexp.MustCompile(`(?i)^task-(\d+)`)
-	tasks := map[string]bool{}
+	tasks := map[string]string{}
 	for _, p := range paths {
 		match := idPattern.FindStringSubmatch(filepath.Base(p))
 		if match == nil {
@@ -671,10 +677,18 @@ func backlogTasks(t *testing.T) map[string]bool {
 		if err != nil {
 			t.Fatalf("read %s: %v", p, err)
 		}
-		if !strings.Contains(string(data), "milestone: m-6") {
+		milestone := ""
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "milestone: ") {
+				milestone = strings.TrimSpace(strings.TrimPrefix(line, "milestone: "))
+				break
+			}
+		}
+		if milestone != "m-6" && milestone != "m-7" {
 			continue
 		}
-		tasks["TASK-"+match[1]] = true
+		tasks["TASK-"+match[1]] = milestone
 	}
 	return tasks
 }

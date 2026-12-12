@@ -328,7 +328,8 @@ template funcs, following Amber's pattern:
 
 `yes` means the construct compiles and executes. `restricted` means it works
 only in the documented context. `deferred` means v1 rejects it with a
-source-located diagnostic and the row links the m-6 task that will add it.
+source-located diagnostic and the row links the deferred task (m-6, or m-7 for
+Lua L2/L3 work) that will add it.
 `rejected` means it is retired and will not be added.
 
 | Pug feature | v1 | Notes |
@@ -349,7 +350,7 @@ source-located diagnostic and the row links the m-6 task that will add it.
 | unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`, attribute-value interpolation deferred |
 | buffered code `= expr` | yes | Go template action; escaped |
 | unescaped buffered `!= expr` | restricted | `safeHTML` (decision-14); raw in text, attribute context still escaped |
-| unbuffered code `- ...` | deferred | m-6 TASK-13; source-located diagnostic |
+| unbuffered code `- ...` | deferred | m-7 TASK-13 (Lua L2/L3); v1 source-located diagnostic |
 | `if` / `else if` / `else` | yes | direct mapping |
 | `unless` | yes | `if not` |
 | `each val in expr` | yes | `{{ range $val := expr }}` |
@@ -373,7 +374,7 @@ source-located diagnostic and the row links the m-6 task that will add it.
 Every row is enforced by `jade_matrix_test.go`: it parses this table, then
 executes a fixture for every `yes`/`restricted` row and asserts file, line and
 message for a fixture of every `deferred`/`rejected` row, including the linked
-m-6 task ID. Adding, removing or reclassifying a row without that evidence
+m-6 or m-7 task ID. Adding, removing or reclassifying a row without that evidence
 fails the test.
 
 JavaScript expression syntax (object/array literals, `+`/`-`/`!`/`?:`,
@@ -909,8 +910,9 @@ L1. Keep the AST/backend seam from §5.2 so L2/L3 remain options, not rewrites.
 
 ## 10. Open questions
 
-Deferred Pug feature questions are tracked in m-6 TASK-13..TASK-20; this list
-is limited to decisions that still affect the supported v1 compiler.
+Deferred Pug feature questions are tracked in m-6 TASK-14..TASK-20; TASK-13 is
+m-7 Lua L2/L3 work. This list is limited to decisions that still affect the
+supported v1 compiler.
 
 1. **Theme overlays:** how do includes across overlaid theme layers resolve,
    and what is the documented precedence when a base and brand layer both

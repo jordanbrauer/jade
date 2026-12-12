@@ -3,7 +3,7 @@ id: doc-1
 title: Backlog grooming 2026-12-11
 type: other
 created_date: '2026-12-11T20:15:00Z'
-updated_date: '2026-12-12T00:08:00Z'
+updated_date: '2026-12-12T17:21:00Z'
 ---
 # Backlog grooming 2026-12-11
 
@@ -91,3 +91,10 @@ accepted records match the settled policy.
 - Rescoped TASK-9 to “Publish the standalone compiler API”.
 - Renamed m-4 from “Hex integration” to “Compiler API”; updated README, PLAN, docs/dialect-b.md and the agent skills to the new doc/milestone names.
 - Updated README wording so the compiler is described as a standalone library, not a hex-specific contract.
+
+## TASK-13 moved to Lua L2/L3
+
+- Created m-7 “Lua template backend (L2/L3)”.
+- Moved TASK-13 from m-6 to m-7 and rescoped it from a Go-template action escape hatch to Lua-backed unbuffered code blocks.
+- v1 keeps unbuffered - disallowed with a source-located diagnostic; buffered =/#{} remain the supported output path.
+- Updated PLAN, decision-14, the decision map, TASK-4 notes, and the matrix test so deferred task links may target m-6 or m-7 and must match the task's actual milestone.
