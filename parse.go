@@ -25,6 +25,11 @@ type tree struct {
 	block map[string]*listNode
 	bound bool // binding pass applied; see bind()
 
+	// mixinDepth counts the mixin definitions currently being parsed. A bare
+	// `block` is Pug's mixin block placeholder only inside that context; at
+	// template level it is a named template-inheritance block and needs a name.
+	mixinDepth int
+
 	fsys    fs.FS   // filesystem includes and extends resolve through; nil means the OS
 	path    string  // resolved filesystem path of this template, used for include resolution
 	dialect Dialect // expression dialect; zero value is DialectA

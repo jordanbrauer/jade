@@ -33,6 +33,9 @@ var (
 	code__unescaped = "{{ safeHTML (%s) }}"
 	code__else      = "{{ else }}"
 	code__else_if   = "{{ else if %s }}"
+	// code__mix_block is retained for Config compatibility. Pug mixin blocks are
+	// now resolved per use into real nodes at the `block` placeholder, so no
+	// comment placeholder is emitted.
 	code__mix_block = "{{/* block */}}"
 
 	// A Pug case block compiles to an equality chain over one captured value,
@@ -52,12 +55,15 @@ var (
 	text__str     = "%s"
 	text__comment = "<!--%s -->"
 
-	mixin__bgn           = "\n%s"
-	mixin__end           = ""
-	mixin__var_bgn       = ""
-	mixin__var           = "{{ $%s := %s }}"
-	mixin__var_rest      = "{{ $%s := %#v }}"
-	mixin__var_end       = "\n"
+	mixin__bgn      = "\n%s"
+	mixin__end      = ""
+	mixin__var_bgn  = ""
+	mixin__var      = "{{ $%s := %s }}"
+	mixin__var_rest = "{{ $%s := %#v }}"
+	mixin__var_end  = "\n"
+	// The mixin block slots are retained for Config compatibility. Pug mixin
+	// blocks are now resolved per use and emitted at the `block` placeholder,
+	// so these slots no longer surround the caller block content.
 	mixin__var_block_bgn = ""
 	mixin__var_block     = ""
 	mixin__var_block_end = ""
@@ -381,4 +387,5 @@ const (
 	nodeMixin
 	nodeBlock
 	nodeCase
+	nodeMixinBlock
 )

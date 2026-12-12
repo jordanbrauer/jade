@@ -106,6 +106,14 @@ it as a data field. Inside `each`, Go's `range` rebinds dot to the current
 element (the same as dialect A), so write `$.Root` when the template root is
 needed from inside a loop.
 
+Mixin block content follows the selected dialect too: the content passed to a
+`block` placeholder is translated as B expressions, even though it is written at
+the call site. A bare `block` in dialect B is an ordinary data identifier
+(`= block` reads `.block`); it is not the placeholder. `if block` /
+`unless block` are compile-time presence tests inside a mixin definition in both
+dialects, but only when `block` is not a binding in that scope; a loop variable
+or mixin parameter named `block` keeps its ordinary meaning there.
+
 ### Attributes
 
 A single- or double-quoted attribute value is a Pug attribute literal, exactly

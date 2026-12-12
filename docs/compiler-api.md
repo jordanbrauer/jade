@@ -202,6 +202,81 @@ Semantics:
 The matrix row is proven by `testdata/matrix/case.pug` (executed by
 `jade_matrix_test.go`) and `jade_case_test.go`.
 
+## Mixin blocks
+
+A mixin definition may contain a bare `block`, which is the position where the
+caller's indented content renders. The block is resolved on the server, per
+call, so one definition can be expanded with different content or with none:
+
+```pug
+mixin article(title)
+  article.article
+    h1= title
+    if block
+      block
+    else
+      p.empty No content provided
+
++article('Hello world')
+  p This is my amazing article.
+```
+
+```html
+<article class="article"><h1>Hello world</h1><p>This is my amazing article.</p></article>
+```
+
+Semantics:
+
+- Caller content renders exactly at the placeholder, in the mixin's emitted
+  order. A definition may reference `block` more than once; the content renders
+  at each placeholder.
+- `if block` and `unless block` are presence tests, and presence is static for
+  each call. They are folded at compile time: only the selected branch is
+  emitted, with a plain `else` as the alternative. No template action on an
+  undefined `block` function and no JavaScript is generated. An `else if` chain
+  after an absent block, and `else if block` itself, are source-located
+  diagnostics. A `block` name that is a real binding - a loop variable or a mixin
+  parameter in that scope - keeps its ordinary meaning, so `if block` there is an
+  emitted runtime condition rather than a presence fold.
+- Blocks nest. A mixin call inside caller block content keeps its own block, and
+  a mixin can forward its block to a nested mixin (`+panel(title)` followed by
+  `block`) to any depth.
+- A placeholder inside `each`, `if`/`unless`, `case`, or a tag renders the caller
+  content at that position, so it repeats per iteration or renders only in a
+  taken branch. Caller block content may itself contain any supported construct.
+- A mixin without a `block` ignores caller indented content, as Pug does; its
+  output is unchanged from a call without content. Mixins that are never given
+  a block keep their previous emission and rendering.
+- Caller block content is bound in the caller's scope, not the mixin's parameter
+  scope: a caller variable and a mixin parameter of the same name stay distinct
+  template variables, so the parameter cannot capture a caller reference and
+  does not leak into later caller content. Declarations made *inside* the block
+  (a nested mixin's parameters) also avoid the enclosing mixin's parameter
+  variables, so an inlined block cannot shadow a parameter the rest of the body
+  still uses. Like any Pug expression, the block content follows the selected
+  dialect (A or B).
+- Bare `block` is only the mixin placeholder inside a mixin definition. Outside
+  one it is a diagnostic (a template-inheritance block needs a name), as are a
+  `block` presence test outside a mixin, a bare `block` operand inside a mixin
+  definition (`= block`, `div(title=block)`, `each x in block`, `case block`,
+  `when block`, `+inner(block)`), a named template-inheritance block declared
+  inside a mixin definition, `else if block`, and the `else if` shape above.
+  Every malformed use inside a mixin definition or its block content is a
+  source-located `*jade.Error` with no emitted source. Dialect B is the
+  exception the other way: there a bare `block` operand is an ordinary data
+  identifier (`= block` reads `.block`), because B maps bare identifiers to the
+  data root; only `if block` / `unless block` keep their presence meaning, and
+  only when `block` is not a declared binding. A `block` operand in a template-level
+  (non-mixin) dialect A expression is ordinary expression text, like any other
+  identifier, and is left for `html/template` to resolve (for example a
+  consumer-registered function named `block`).
+
+The matrix row is proven by `testdata/matrix/mixin-block.pug` (executed by
+`jade_matrix_test.go`) plus `jade_mixin_block_test.go`; no runtime helper and no
+JavaScript is involved. The legacy `ReplaseTokens.CodeMixBlock` and
+`MixinVarBlock*` slots are retained for API compatibility but no longer affect
+emission.
+
 ## Trusted output (decision-14)
 
 Escaping stays `html/template`'s job. `#{expr}` and `= expr` keep contextual

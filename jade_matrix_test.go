@@ -276,6 +276,33 @@ var supportMatrixEvidence = []matrixEvidence{
 		want:    []string{`<span class="badge-new">new</span>`},
 	},
 	{
+		// Caller indented content renders at the definition's `block`
+		// placeholder, `if block` presence tests are folded on the server, and
+		// nested, forwarded and repeated blocks resolve per use. The fixture
+		// contains no script: the emitted source must not contain a literal
+		// block element, the old comment placeholder, or JavaScript.
+		feature: featureMixinBlocks,
+		fixture: "matrix/mixin-block.pug",
+		data:    matrixData(),
+		want: []string{
+			`<div class="card"><h2>With block</h2><p>card body</p></div>`,
+			// No caller block: `if block` folds to the else branch.
+			`<div class="card"><h2>Without block</h2><p class="card-empty">no content</p></div>`,
+			// Arguments and block content together.
+			`<div class="panel"><h1>Panel title</h1><p>panel body</p></div>`,
+			// A mixin forwards its block to a nested mixin.
+			`<div class="panel"><h1>Page title</h1><p>forwarded body</p></div>`,
+			// A mixin call inside caller block content.
+			`<h2>Outer</h2>`,
+			`<div class="card"><h2>Inner</h2><p>deep body</p></div>`,
+			// `block` inside `each`: the caller content renders per iteration.
+			`<ul><li><span>item content</span></li><li><span>item content</span></li></ul>`,
+			// Caller block content containing `if`.
+			`<div class="card"><h2>Conditional</h2><p>active body</p></div>`,
+		},
+		notEmitted: []string{"<block>", "{{/* block */}}", "<script", "function"},
+	},
+	{
 		feature: featureIncludes,
 		fixture: "includes/page.pug",
 		want:    []string{`<p>pug widget</p>`, `<p>jade only</p>`},

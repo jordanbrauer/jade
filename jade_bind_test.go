@@ -2,6 +2,7 @@ package jade
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +33,23 @@ func TestBindAfterReparse(t *testing.T) {
 	const wantSecond = "<ul>{{ range $item := .Items }}<li>{{ $item }}</li>{{ end }}</ul>"
 	if got := second.String(); got != wantSecond {
 		t.Fatalf("second emit = %q, want %q", got, wantSecond)
+	}
+}
+
+// TestNodeTypeString guards the generated stringer table in config_string.go:
+// every node type must have a name and the last index must equal the name
+// string's length, or String() panics for the newest node type.
+func TestNodeTypeString(t *testing.T) {
+	for nt := nodeText; nt <= nodeMixinBlock; nt++ {
+		got := nt.String()
+		if strings.HasPrefix(got, "NodeType(") {
+			t.Errorf("nodeType(%d).String() = %q, want a name", nt, got)
+		}
+	}
+	if got, want := nodeMixinBlock.String(), "NodeMixinBlock"; got != want {
+		t.Errorf("nodeMixinBlock.String() = %q, want %q", got, want)
+	}
+	if got, want := int(_NodeType_index[len(_NodeType_index)-1]), len(_NodeType_name); got != want {
+		t.Errorf("last node-type index = %d, want the name length %d", got, want)
 	}
 }

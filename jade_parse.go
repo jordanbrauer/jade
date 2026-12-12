@@ -66,7 +66,10 @@ func (t *tree) hub(token item) (n node) {
 			}
 			return t.newCode(token.pos, token.val, token.typ)
 		case itemMixinBlock:
-			t.errorfAt(token, "mixin blocks are not supported yet; inline the content or pass it as an argument")
+			if t.mixinDepth == 0 {
+				t.errorfAt(token, "block can only be used inside a mixin definition; name it to declare a template-inheritance block")
+			}
+			return t.newMixinBlock(token.pos)
 		case itemIf, itemUnless:
 			return t.parseIf(token)
 		case itemWhile:
@@ -80,6 +83,9 @@ func (t *tree) hub(token item) (n node) {
 		case itemCaseDefault:
 			t.errorfAt(token, `"default" must be a direct child of a case block`)
 		case itemBlock, itemBlockPrepend, itemBlockAppend:
+			if t.mixinDepth > 0 {
+				t.errorfAt(token, "a named template-inheritance block cannot be declared inside a mixin definition; use bare `block` for caller content")
+			}
 			return t.parseBlock(token)
 		case itemMixinCall:
 			return t.parseMixinUse(token)
@@ -303,6 +309,9 @@ func (t *tree) parseIf(tk item) node {
 		deep = tk.depth
 		cond = t.newCond(tk.pos, tk.val, tk.typ)
 	)
+	if isBlockPresence(tk.val) && t.mixinDepth == 0 {
+		t.errorfAt(tk, "the %q presence test is only valid inside a mixin definition", strings.TrimSpace(tk.val))
+	}
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
@@ -464,6 +473,8 @@ func (t *tree) parseMixin(tk item) *mixinNode {
 		deep  = tk.depth
 		mixin = t.newMixin(tk.pos)
 	)
+	t.mixinDepth++
+	defer func() { t.mixinDepth-- }()
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
@@ -480,6 +491,11 @@ Loop:
 		}
 	}
 	t.backup()
+	declared := make(map[string]bool, len(mixin.AttrName))
+	for _, name := range mixin.AttrName {
+		declared[strings.TrimLeft(name, ".")] = true
+	}
+	validateBlockOperands(mixin.Nodes, declared)
 	for _, name := range mixin.AttrName {
 		if strings.HasPrefix(name, "...") {
 			t.errorfAt(tk, "rest mixin parameters are not supported yet; pass a slice")
@@ -555,6 +571,10 @@ Loop:
 	case use == tpl:
 		mixin.AttrName = tMix.AttrName
 	}
+	// Link the definition's bare `block` placeholders to this call's indented
+	// content and evaluate its `if block` presence tests. This happens per use,
+	// so one definition can be expanded with different caller blocks.
+	mixin.resolveBlocks()
 	return mixin
 }
 
@@ -621,6 +641,9 @@ func (t *tree) parseSubFile(tk item) *listNode {
 	incTree.fsys = t.fsys
 	incTree.dialect = t.dialect
 	incTree.stack = append(append([]string(nil), t.stack...), resolved)
+	// An include inside a mixin definition is part of that definition's body,
+	// so a bare `block` in the included file is the mixin block placeholder.
+	incTree.mixinDepth = t.mixinDepth
 
 	if _, err := incTree.Parse(bb); err != nil {
 		t.abort(err)

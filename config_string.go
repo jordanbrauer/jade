@@ -15,9 +15,9 @@ func (i itemType) String() string {
 	return _itemType_name[_itemType_index[i]:_itemType_index[i+1]]
 }
 
-const _NodeType_name = "nodeTextNodeListNodeTagNodeCodeNodeCondNodeStringNodeDoctypeNodeMixinNodeBlockNodeCase"
+const _NodeType_name = "nodeTextNodeListNodeTagNodeCodeNodeCondNodeStringNodeDoctypeNodeMixinNodeBlockNodeCaseNodeMixinBlock"
 
-var _NodeType_index = [...]uint8{0, 8, 16, 23, 31, 39, 49, 60, 69, 78, 86}
+var _NodeType_index = [...]uint8{0, 8, 16, 23, 31, 39, 49, 60, 69, 78, 86, 100}
 
 func (i nodeType) String() string {
 	if i < 0 || i >= nodeType(len(_NodeType_index)-1) {

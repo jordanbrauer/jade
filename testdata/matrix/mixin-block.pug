@@ -1,0 +1,55 @@
+//- Executable evidence for the PLAN.md §4.4 `mixin blocks` row. Every case is
+//- resolved on the server: the caller's indented content renders at the bare
+//- `block` placeholder, `if block` presence tests are folded at compile time,
+//- nested and forwarded blocks work, and no JavaScript is generated.
+mixin card(title)
+  .card
+    h2= title
+    if block
+      block
+    else
+      p.card-empty no content
+
+mixin panel(title)
+  .panel
+    h1= title
+    block
+
+mixin page(title)
+  +panel(title)
+    block
+
+mixin list
+  ul
+    each item in .Items
+      li
+        block
+
+#card-with-block
+  +card('With block')
+    p card body
+
+#card-without-block
+  +card('Without block')
+
+#args-and-block
+  +panel('Panel title')
+    p panel body
+
+#forwarded
+  +page('Page title')
+    p forwarded body
+
+#nested
+  +card('Outer')
+    +card('Inner')
+      p deep body
+
+#in-each
+  +list
+    span item content
+
+#in-if
+  +card('Conditional')
+    if .Active
+      p active body

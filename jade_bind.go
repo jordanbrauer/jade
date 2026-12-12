@@ -50,17 +50,6 @@ func (s *scope) hasVars() bool {
 	return false
 }
 
-// unique returns a variable base name whose template variable is not already
-// bound in s, so nested loops that reuse a Pug name still declare distinct
-// Go template variables.
-func (s *scope) unique(name string) string {
-	cand := name
-	for i := 1; s.allocated(cand); i++ {
-		cand = name + strconv.Itoa(i)
-	}
-	return cand
-}
-
 // allocated reports whether the template variable "$"+cand is already bound in
 // s or an enclosing scope. Shadowing a Pug name is fine, but redeclaring a Go
 // template variable would make an enclosing reference resolve to the inner
@@ -78,14 +67,6 @@ func (s *scope) allocated(cand string) bool {
 	return false
 }
 
-// bind declares name in s under a non-colliding template variable and returns
-// that variable.
-func (s *scope) bind(name string) string {
-	v := "$" + s.unique(name)
-	s.vars[name] = v
-	return v
-}
-
 // binder walks a parsed tree and applies the binding rules.
 type binder struct {
 	tree *tree
@@ -95,6 +76,42 @@ type binder struct {
 	// included and extended files), so names are unique across the emitted
 	// source instead of restarting in every included file.
 	caseSeq int
+
+	// avoid holds template variables that declarations made inside a mixin's
+	// caller block content must not reuse. The enclosing mixin's parameters are
+	// still in scope after the block is inlined, so a block-local declaration
+	// with the same name would shadow them for the rest of the body.
+	avoid map[string]bool
+}
+
+// bindName declares name in s under a template variable that is not already
+// bound in s or an enclosing scope and not reserved by the active block scope,
+// and returns that variable.
+func (b *binder) bindName(s *scope, name string) string {
+	cand := name
+	for i := 1; s.allocated(cand) || b.avoid["$"+cand]; i++ {
+		cand = name + strconv.Itoa(i)
+	}
+	v := "$" + cand
+	s.vars[name] = v
+	return v
+}
+
+// reserveVars returns avoid extended with every template variable in vars. The
+// result is a fresh map when something is added, so a nested reservation cannot
+// leak into a sibling scope.
+func reserveVars(avoid map[string]bool, vars map[string]string) map[string]bool {
+	if len(vars) == 0 {
+		return avoid
+	}
+	out := make(map[string]bool, len(avoid)+len(vars))
+	for v := range avoid {
+		out[v] = true
+	}
+	for _, v := range vars {
+		out[v] = true
+	}
+	return out
 }
 
 // bind runs the binding pass once for the tree. It must happen before emission
@@ -169,12 +186,16 @@ func (b *binder) node(n node, s *scope) {
 		// keyword, not as an expression, and unbuffered `-` code is emitted as
 		// a template comment.
 		switch v.codeType {
-		case itemCode, itemElse, itemForElse, itemMixinBlock:
+		case itemCode, itemElse, itemForElse:
 			return
 		}
 		v.Code = []byte(b.expr(v.tr, string(v.Code), s, v.pos))
 	case *mixinNode:
 		b.mixin(v, s)
+	case *mixinBlockNode:
+		// The caller block content was bound once by b.mixin in the caller's
+		// scope; binding it again inside the mixin body would resolve it against
+		// the mixin parameters.
 	case *blockNode, *textNode, *doctypeNode:
 		// No inline expressions. Block bodies are bound through tree.block.
 	}
@@ -193,10 +214,10 @@ func (b *binder) each(n *condNode, s *scope) {
 	n.forExpr = b.expr(n.tr, strings.Trim(src, " "), s, n.pos)
 
 	inner := newScope(s)
-	n.forVal = inner.bind(val)
+	n.forVal = b.bindName(inner, val)
 	if key != "" && key != "_" {
 		// Go range declares the key first: `range $key, $val := expr`.
-		n.forKey = inner.bind(key)
+		n.forKey = b.bindName(inner, key)
 	}
 	b.nodes(n.Nodes, inner)
 }
@@ -221,7 +242,7 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 		if base == "" {
 			continue
 		}
-		v := inner.bind(base)
+		v := b.bindName(inner, base)
 		if rest {
 			// Keep the rest spelling: mixinNode.WriteIn strips the dots again.
 			n.AttrName[i] = "..." + strings.TrimPrefix(v, "$")
@@ -229,7 +250,16 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 		}
 		n.AttrName[i] = strings.TrimPrefix(v, "$")
 	}
-	b.nodes(n.block, inner)
+	// Caller block content is written in the caller's scope, not the mixin's
+	// parameter scope: Pug block content closes over the call site, so a mixin
+	// parameter of the same name must not capture a caller variable. The block is
+	// inlined before the rest of the body, so every declaration inside it also
+	// avoids this mixin's parameter variables; otherwise `{{ $x := }}` in the
+	// block would shadow a parameter the body still uses.
+	saved := b.avoid
+	b.avoid = reserveVars(saved, inner.vars)
+	b.nodes(n.block, s)
+	b.avoid = saved
 	b.nodes(n.Nodes, inner)
 }
 

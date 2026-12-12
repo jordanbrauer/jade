@@ -688,8 +688,6 @@ func (t *codeNode) WriteIn(b io.Writer) {
 		fmt.Fprintf(b, code__else_if, code)
 	case itemForElse:
 		fmt.Fprint(b, code__for_else)
-	case itemMixinBlock:
-		fmt.Fprint(b, code__mix_block)
 	default:
 		t.tr.fail(t.pos, "unsupported code node %s", t.codeType)
 	}
@@ -858,16 +856,6 @@ func (l *mixinNode) WriteIn(b io.Writer) {
 	}
 	fmt.Fprintf(b, mixin__bgn, attr)
 
-	if len(l.block) > 0 {
-		b.Write([]byte(mixin__var_block_bgn))
-		for _, n := range l.block {
-			n.WriteIn(b)
-		}
-		b.Write([]byte(mixin__var_block_end))
-	} else {
-		b.Write([]byte(mixin__var_block))
-	}
-
 	for _, n := range l.Nodes {
 		n.WriteIn(b)
 	}
@@ -896,6 +884,319 @@ func (l *mixinNode) CopyMixin() *mixinNode {
 
 func (l *mixinNode) Copy() node {
 	return l.CopyMixin()
+}
+
+//
+//
+
+// mixinBlockNode is Pug's bare `block` inside a mixin definition: the point
+// where the caller's indented block content renders. It is resolved once per
+// mixin use, so one definition can be expanded with different caller blocks,
+// including no block at all (which renders nothing, as in Pug).
+type mixinBlockNode struct {
+	nodeType
+	pos
+	tr       *tree
+	Nodes    []node // caller block content; nil when the call passed none
+	resolved bool   // linked to a use; false is an internal invariant violation
+}
+
+func (t *tree) newMixinBlock(pos pos) *mixinBlockNode {
+	return &mixinBlockNode{tr: t, nodeType: nodeMixinBlock, pos: pos}
+}
+
+func (l *mixinBlockNode) tree() *tree {
+	return l.tr
+}
+
+func (l *mixinBlockNode) String() string {
+	var b = new(bytes.Buffer)
+	l.WriteIn(b)
+	return b.String()
+}
+
+func (l *mixinBlockNode) WriteIn(b io.Writer) {
+	if !l.resolved {
+		l.tr.fail(l.pos, "mixin block placeholder was not resolved")
+	}
+	writeNodes(b, l.Nodes)
+}
+
+func (l *mixinBlockNode) Copy() node {
+	// A copy starts unresolved: the use that copies a definition relinks every
+	// placeholder to its own caller block content, so one use cannot leak block
+	// content into another.
+	return &mixinBlockNode{tr: l.tr, nodeType: nodeMixinBlock, pos: l.pos}
+}
+
+// isBlockPresence reports whether cond is Pug's bare `block` presence test.
+// Inside a mixin definition the answer is static for each call, so `if block` /
+// `unless block` are folded at compile time instead of emitted as a template
+// action that html/template could not resolve.
+func isBlockPresence(cond string) bool {
+	return strings.TrimSpace(cond) == "block"
+}
+
+// resolveBlocks links the bare `block` placeholders of one mixin use to the
+// caller's indented content and folds its `if block` / `unless block` tests.
+//
+// Ownership follows Pug's lexical scoping. A placeholder written in the
+// definition body belongs to this use, while content indented under a nested
+// mixin call was written in the enclosing definition and therefore belongs to
+// the enclosing use. The walk descends into a nested use's body with that use
+// as the owner, and into the nested call's indented content with the enclosing
+// owner, so forwarded blocks and blocks passed to nested mixins both resolve.
+func (l *mixinNode) resolveBlocks() {
+	l.Nodes = l.resolveBlockNodes(l.Nodes, l, paramNames(l.AttrName))
+}
+
+// paramNames returns the Pug names a mixin's parameter list declares. They are
+// ordinary bindings inside the body, so a `block` parameter is not the
+// placeholder.
+func paramNames(names []string) map[string]bool {
+	if len(names) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(names))
+	for _, name := range names {
+		if base := strings.TrimLeft(name, "."); base != "" {
+			out[base] = true
+		}
+	}
+	return out
+}
+
+func (l *mixinNode) resolveBlockNodes(ns []node, owner *mixinNode, declared map[string]bool) []node {
+	out := make([]node, 0, len(ns))
+	for _, n := range ns {
+		switch v := n.(type) {
+		case *mixinBlockNode:
+			v.Nodes = owner.block
+			v.resolved = true
+			out = append(out, v)
+		case *condNode:
+			inner := declared
+			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
+				// A loop declares its variables for the body only.
+				if key, val, _, ok := v.parseForArgs(); ok {
+					inner = declareNames(declared, key, val)
+				}
+			} else if isBlockPresence(v.cond) && (v.condType == itemIf || v.condType == itemUnless) && !declared["block"] {
+				out = append(out, l.resolveBlockPresence(v, owner, declared)...)
+				continue
+			}
+			v.Nodes = l.resolveBlockNodes(v.Nodes, owner, inner)
+			out = append(out, v)
+		case *listNode:
+			v.Nodes = l.resolveBlockNodes(v.Nodes, owner, declared)
+			out = append(out, v)
+		case *tagNode:
+			v.Nodes = l.resolveBlockNodes(v.Nodes, owner, declared)
+			out = append(out, v)
+		case *caseNode:
+			for _, br := range v.Branches {
+				br.Nodes = l.resolveBlockNodes(br.Nodes, owner, declared)
+			}
+			v.Default = l.resolveBlockNodes(v.Default, owner, declared)
+			out = append(out, v)
+		case *mixinNode:
+			// A nested use is its own expansion: its definition body takes the
+			// block content passed to it, while the content indented under that
+			// call belongs to the definition that contains it (owner). Fold that
+			// content first so the use's placeholders capture the resolved nodes.
+			v.block = l.resolveBlockNodes(v.block, owner, declared)
+			body := declared
+			for _, name := range v.AttrName {
+				body = declareNames(body, strings.TrimLeft(name, "."))
+			}
+			v.Nodes = l.resolveBlockNodes(v.Nodes, v, body)
+			out = append(out, v)
+		default:
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// validateBlockOperands rejects a bare `block` operand in a mixin definition's
+// dialect A expressions when the definition is parsed, so a malformed definition
+// is diagnosed even if it is never used. Only the statement forms
+// (`block` and `if block` / `unless block`) are placeholders; emitting
+// `= block`, `div(title=block)`, `each x in block`, `case block`,
+// `when block` or `+inner(block)` would produce a template action
+// html/template cannot parse. The indented content of a nested call was written
+// in this definition body, so it is validated here; the nested call's own body
+// was validated when its definition was parsed.
+//
+// Dialect B maps a bare identifier to the data root, so there `block` is an
+// ordinary data expression and only the presence tests keep their meaning.
+func validateBlockOperands(ns []node, declared map[string]bool) {
+	for _, n := range ns {
+		switch v := n.(type) {
+		case *condNode:
+			inner := declared
+			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
+				// `each block in .Items` binds a loop variable named block, so only
+				// the iterated expression is an operand and the body may refer to
+				// the variable.
+				key, val, src, ok := v.parseForArgs()
+				if ok {
+					checkBlockOperand(v.tr, v.pos, src, declared)
+					inner = declareNames(declared, key, val)
+				} else {
+					checkBlockOperand(v.tr, v.pos, v.cond, declared)
+				}
+			} else if !(isBlockPresence(v.cond) && (v.condType == itemIf || v.condType == itemUnless)) {
+				checkBlockOperand(v.tr, v.pos, v.cond, declared)
+			}
+			validateBlockOperands(v.Nodes, inner)
+		case *listNode:
+			validateBlockOperands(v.Nodes, declared)
+		case *tagNode:
+			for _, code := range v.AttrCode {
+				checkBlockOperand(v.tr, v.pos, code, declared)
+			}
+			validateBlockOperands(v.Nodes, declared)
+		case *caseNode:
+			checkBlockOperand(v.tr, v.pos, v.cond, declared)
+			for _, br := range v.Branches {
+				checkBlockOperand(v.tr, br.pos, br.cond, declared)
+				validateBlockOperands(br.Nodes, declared)
+			}
+			validateBlockOperands(v.Default, declared)
+		case *mixinNode:
+			for _, code := range v.AttrCode {
+				checkBlockOperand(v.tr, v.pos, code, declared)
+			}
+			// The indented content of a nested call was written in this body, so
+			// it shares this scope. The nested call's own body is validated when
+			// its definition is parsed.
+			validateBlockOperands(v.block, declared)
+		case *codeNode:
+			if v.codeType == itemCodeBuffered || v.codeType == itemCodeUnescaped {
+				checkBlockOperand(v.tr, v.pos, string(v.Code), declared)
+			}
+			if v.codeType == itemElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
+				// An else-if branch cannot be folded without restructuring the
+				// whole if chain, so the shape is a diagnostic instead of emitted
+				// source html/template would reject.
+				v.tr.fail(v.pos, "`else if block` is not supported; write a separate `if block` or a plain `else`")
+			}
+		}
+	}
+}
+
+// declareNames returns a child scope set with names added. Copy-on-write keeps a
+// loop body's declarations from leaking into its siblings; a nil set is created
+// on demand.
+func declareNames(declared map[string]bool, names ...string) map[string]bool {
+	out := declared
+	copied := false
+	for _, name := range names {
+		if name == "" || name == "_" || out[name] {
+			continue
+		}
+		if !copied {
+			next := make(map[string]bool, len(declared)+1)
+			for k, v := range declared {
+				next[k] = v
+			}
+			out = next
+			copied = true
+		}
+		out[name] = true
+	}
+	return out
+}
+
+// checkBlockOperand fails when src uses a bare `block` operand in a dialect A
+// expression that has no binding named block. Dialect B maps a bare identifier
+// to the data root, so `block` there is an ordinary data field.
+func checkBlockOperand(tr *tree, p pos, src string, declared map[string]bool) {
+	if tr.dialect == DialectB || declared["block"] || !usesBareBlock(src) {
+		return
+	}
+	tr.fail(p, "block is a statement placeholder, not an expression; use `if block` to test for caller content")
+}
+
+// usesBareBlock reports whether src mentions the bare identifier `block` as an
+// operand. Field selectors (`.block`), template variables (`$block`), and string
+// literals are not operands; a loop variable named block is filtered by the
+// caller before this check.
+func usesBareBlock(src string) bool {
+	for i := 0; i < len(src); {
+		c := src[i]
+		switch {
+		case c == '"' || c == '\'':
+			i = skipQuoted(src, i, c)
+		case c == '`':
+			j := strings.IndexByte(src[i+1:], '`')
+			if j < 0 {
+				return false
+			}
+			i += j + 2
+		case c == '.' || c == '$':
+			if i+1 < len(src) && isNameStart(src[i+1]) {
+				i = scanName(src, i+1)
+			} else {
+				i++
+			}
+		case isNameStart(c):
+			j := scanName(src, i)
+			if src[i:j] == "block" {
+				return true
+			}
+			i = j
+		case c >= '0' && c <= '9':
+			j := i
+			for j < len(src) && isNumberRune(src[j]) {
+				j++
+			}
+			i = j
+		default:
+			i++
+		}
+	}
+	return false
+}
+
+// resolveBlockPresence folds `if block` / `unless block`: presence is known per
+// call site, so only the selected branch is emitted and no template variable or
+// JavaScript is needed. A plain `else` is the supported alternative branch;
+// `else if` after an absent block is diagnosed because it would need an
+// `{{ if }}` chain at a position the fold removed.
+func (l *mixinNode) resolveBlockPresence(c *condNode, owner *mixinNode, declared map[string]bool) []node {
+	present := len(owner.block) > 0
+	if c.condType == itemUnless {
+		present = !present
+	}
+	body, other, otherIsElseIf := splitBlockPresence(c.Nodes)
+	if present {
+		return l.resolveBlockNodes(body, owner, declared)
+	}
+	if otherIsElseIf {
+		c.tr.fail(c.pos, "`else if` after a block presence test is not supported; nest the condition instead")
+	}
+	return l.resolveBlockNodes(other, owner, declared)
+}
+
+// splitBlockPresence splits a folded `if block` body at its first `else` or
+// `else if` marker. The marker itself is a code node, exactly as parseIf
+// records it.
+func splitBlockPresence(ns []node) (body, other []node, otherIsElseIf bool) {
+	for i, n := range ns {
+		c, ok := n.(*codeNode)
+		if !ok {
+			continue
+		}
+		switch c.codeType {
+		case itemElse:
+			return ns[:i], ns[i+1:], false
+		case itemElseIf:
+			return ns[:i], ns[i:], true
+		}
+	}
+	return ns, nil, false
 }
 
 //
