@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/runtime"
 )
 
 // attrSpread is one Pug `&attributes(expr)` suffix on a tag. Expr is the raw
@@ -275,7 +277,7 @@ func (l *tagNode) WriteIn(b io.Writer) {
 			l.tr.fail(l.pos, "element %q is not a valid XML element name for html/template; use a raw XML line for this name", l.TagName)
 		}
 		for _, name := range l.AttrName {
-			if !validXMLName(name) {
+			if !runtime.ValidXMLName(name) {
 				l.tr.fail(l.pos, "attribute %q is not a valid XML attribute name", name)
 			}
 		}
@@ -405,7 +407,7 @@ func (l *tagNode) WriteIn(b io.Writer) {
 				if arg, ok := attrLiteral(l.AttrCode[k]); ok {
 					if l.tr.isXML() {
 						if !l.AttrUesc[k] {
-							arg = xmlEscapeString(arg)
+							arg = runtime.EscapeXMLString(arg)
 						}
 					} else if !l.AttrUesc[k] {
 						arg = html.EscapeString(arg)
@@ -852,7 +854,7 @@ func (t *textNode) WriteIn(b io.Writer) {
 			fmt.Fprintf(b, code__unescaped, strconv.Quote("<!--"+comment+"-->"))
 			return
 		default:
-			fmt.Fprint(b, xmlEscapeString(string(t.Text)))
+			fmt.Fprint(b, runtime.EscapeXMLString(string(t.Text)))
 			return
 		}
 	}

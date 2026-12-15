@@ -1,4 +1,7 @@
-package jade
+// Package runtime implements the template helpers emitted Pug source relies on.
+// It depends only on the standard library so runtime behavior can be tested
+// independently of the compiler, parser, AST and filesystem packages.
+package runtime
 
 import (
 	"encoding/json"
@@ -38,7 +41,7 @@ func SafeHTML(v any) template.HTML {
 	return template.HTML(fmt.Sprint(v))
 }
 
-// RuntimeFuncMap returns the compiler helpers emitted source relies on:
+// FuncMap returns the compiler helpers emitted source relies on:
 //
 //	safeHTML                 trusted output for !{} and != (decision-14)
 //	add, sub, mul, div, mod  arithmetic with Go semantics
@@ -63,7 +66,7 @@ func SafeHTML(v any) template.HTML {
 // without changing another template set. Arithmetic helpers return an error
 // for mixed or unsupported types: Go does not coerce int to int64 or int to
 // float64, and neither does the compiler.
-func RuntimeFuncMap() template.FuncMap {
+func FuncMap() template.FuncMap {
 	return template.FuncMap{
 		"safeHTML":    SafeHTML,
 		"add":         arithAdd,
