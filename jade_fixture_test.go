@@ -3,7 +3,6 @@ package jade_test
 import (
 	"bytes"
 	"errors"
-	"flag"
 	"fmt"
 	"html/template"
 	"os"
@@ -18,17 +17,18 @@ import (
 
 // The upstream v1/v2 fixtures are executable: each .pug/.jade source is
 // compiled, the emitted source is parsed by html/template, the template is
-// executed with fixture data, and the rendered HTML is compared with the
-// neighbouring .html golden. Partials are compiled and executed through the
-// entry template that includes or extends them.
+// executed with fixture data, and the rendered HTML is compared with a cupaloy
+// snapshot stored under .snapshots/ (see jade_snapshot_test.go). Partials are
+// compiled and executed through the entry template that includes or extends
+// them.
 //
 // Run the fixture suite with:
 //
 //	go test -run Fixtures .
 //
-// Add -update to rewrite the .html goldens after an intentional change.
-
-var updateFixtures = flag.Bool("update", false, "rewrite testdata fixture .html goldens")
+// Regenerate snapshots after an intentional rendering change with:
+//
+//	UPDATE_SNAPSHOTS=true go test ./...
 
 type fixtureUser struct {
 	Name  string
@@ -52,7 +52,7 @@ type fixtureItem struct {
 // file that is only meaningful inside another template (an include); that
 // entry template proves the partial compiles and renders.
 type fixtureVariant struct {
-	suffix string // appended to the golden name, e.g. ".else-if"
+	suffix string // identifies the data variant, e.g. ".else-if"
 	data   any
 }
 
@@ -62,7 +62,6 @@ type upstreamFixture struct {
 	variants    []fixtureVariant
 	partialOf   string
 	partialWrap string // source that binds the include's variables and includes the partial
-	partialWant string // exact output the wrapper-rendered partial must produce
 	wantEmitted []string
 	notEmitted  []string
 }
@@ -157,7 +156,6 @@ var upstreamFixtures = []upstreamFixture{
 		// meaning inside extend.pug. The wrapper executes it directly as well.
 		partialOf:   "v1/extend.pug",
 		partialWrap: "each pet in Pets\n  include pet",
-		partialWant: `<div class="pet"><h2>cat</h2><p>cat is <em>3</em> year(s) old.</p></div><div class="pet"><h2>dog</h2><p>dog is <em>5</em> year(s) old.</p></div>`,
 		data: map[string]any{
 			"Pets": []fixturePet{{Name: "cat", Age: 3}, {Name: "dog", Age: 5}},
 		},
@@ -285,7 +283,6 @@ var upstreamFixtures = []upstreamFixture{
 		// `petName` is page-a's loop variable. The wrapper executes it directly.
 		partialOf:   "v2/inheritance/page-a.pug",
 		partialWrap: "each petName in Pets\n  include pet.pug",
-		partialWant: "<p>cat</p><p>dog</p>",
 		data:        map[string]any{"Pets": []string{"cat", "dog"}},
 	},
 	{
@@ -404,7 +401,8 @@ func fixtureRoot(t *testing.T) string {
 }
 
 // TestUpstreamFixtures compiles, parses and executes every ported v1/v2
-// fixture, then compares the rendered HTML with its .html golden.
+// fixture, then compares the rendered HTML with its cupaloy snapshot under
+// .snapshots/.
 func TestUpstreamFixtures(t *testing.T) {
 	root := fixtureRoot(t)
 	for _, tc := range upstreamFixtures {
@@ -413,16 +411,16 @@ func TestUpstreamFixtures(t *testing.T) {
 			if tc.partialOf != "" {
 				// The partial is a real include fixture: compile it through a
 				// wrapper that binds the loop variable the include expects,
-				// then parse, execute and assert its output. The coverage test
+				// then parse, execute and snapshot its output. The coverage test
 				// also proves the upstream entry template includes it.
 				runPartialFixture(t, root, tc)
 				return
 			}
-			runExecutableFixture(t, root, tc, "", tc.data)
+			runExecutableFixture(t, root, tc, tc.data)
 			for _, variant := range tc.variants {
 				variant := variant
 				t.Run(strings.TrimPrefix(variant.suffix, "."), func(t *testing.T) {
-					runExecutableFixture(t, root, tc, variant.suffix, variant.data)
+					runExecutableFixture(t, root, tc, variant.data)
 				})
 			}
 		})
@@ -430,12 +428,12 @@ func TestUpstreamFixtures(t *testing.T) {
 }
 
 // runPartialFixture compiles a partial through a small wrapper that binds the
-// loop variable the partial expects, then parses, executes and asserts the
+// loop variable the partial expects, then parses, executes and snapshots the
 // rendered fragment. The partial itself remains a real file on disk.
 func runPartialFixture(t *testing.T, root string, tc upstreamFixture) {
 	t.Helper()
-	if tc.partialWrap == "" || tc.partialWant == "" {
-		t.Fatalf("partial fixture %s needs partialWrap and partialWant", tc.path)
+	if tc.partialWrap == "" {
+		t.Fatalf("partial fixture %s needs partialWrap", tc.path)
 	}
 	name := filepath.Join(filepath.Dir(filepath.Join(root, filepath.FromSlash(tc.path))), "_partial_wrapper.pug")
 	emitted, err := jade.Parse(name, []byte(tc.partialWrap))
@@ -450,12 +448,10 @@ func runPartialFixture(t *testing.T, root string, tc upstreamFixture) {
 	if err := tpl.Execute(&out, tc.data); err != nil {
 		t.Fatalf("execute partial template: %v\n%s", err, emitted)
 	}
-	if got := out.String(); got != tc.partialWant {
-		t.Fatalf("rendered partial mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", got, tc.partialWant, emitted)
-	}
+	assertRenderedSnapshot(t, "", out.String())
 }
 
-func runExecutableFixture(t *testing.T, root string, tc upstreamFixture, suffix string, data any) {
+func runExecutableFixture(t *testing.T, root string, tc upstreamFixture, data any) {
 	t.Helper()
 	file := filepath.Join(root, filepath.FromSlash(tc.path))
 	source, err := os.ReadFile(file)
@@ -492,21 +488,7 @@ func runExecutableFixture(t *testing.T, root string, tc upstreamFixture, suffix 
 	if err := tpl.Execute(&out, data); err != nil {
 		t.Fatalf("execute emitted template: %v\n%s", err, emitted)
 	}
-
-	golden := strings.TrimSuffix(file, filepath.Ext(file)) + suffix + ".html"
-	if *updateFixtures {
-		if err := os.WriteFile(golden, []byte(out.String()+"\n"), 0o644); err != nil {
-			t.Fatalf("write golden: %v", err)
-		}
-		return
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("read expected HTML (run go test -run TestUpstreamFixtures -update): %v", err)
-	}
-	if got, want := out.String(), strings.TrimSuffix(string(want), "\n"); got != want {
-		t.Fatalf("rendered HTML mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", got, want, emitted)
-	}
+	assertRenderedSnapshot(t, "", out.String())
 }
 
 // TestFixturesCoverage keeps the manifest honest: every v1/v2 fixture is

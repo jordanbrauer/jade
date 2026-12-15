@@ -494,8 +494,16 @@ go test -race ./...
 
 The fixture suite compiles `.pug` fixtures under `testdata/`, parses the
 emitted source with stdlib `html/template`, executes it with fixture data, and
-asserts rendered HTML. Run the full suite with `go test ./...`; run the
-golden-fixture tests alone with:
+compares rendered HTML with cupaloy snapshots stored under `.snapshots/`
+(grouped by test and subtest path). Normal runs fail on missing or stale
+snapshots without writing files. Regenerate snapshots in one step after an
+intentional rendering change with:
+
+```bash
+UPDATE_SNAPSHOTS=true go test ./...
+```
+
+Run the full suite with `go test ./...`; run the fixture tests alone with:
 
 ```bash
 go test -run Fixtures ./...
@@ -508,7 +516,7 @@ go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
 ```
 
 CI runs gofmt, vet, build, and `go test -race ./...` on pushes and pull
-requests.
+requests without `UPDATE_SNAPSHOTS`, so snapshots are never updated in CI.
 
 More design detail:
 

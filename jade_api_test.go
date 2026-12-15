@@ -2,8 +2,10 @@ package jade_test
 
 // This file is the executable contract for docs/compiler-api.md. It covers the
 // documented public surface only (no internals), and every emitted template is
-// parsed and executed with stdlib html/template: golden text alone would not
-// prove the compiler emits a usable template.
+// parsed and executed with stdlib html/template: snapshot text alone would not
+// prove the compiler emits a usable template. Fixture renderings are compared
+// with cupaloy snapshots under .snapshots/ (regenerate with
+// UPDATE_SNAPSHOTS=true go test ./...).
 
 import (
 	"bytes"
@@ -46,9 +48,15 @@ func TestPublicAPIParseAndPreprocess(t *testing.T) {
 	if preprocessed != parsed {
 		t.Fatalf("Preprocess output differs from Parse:\n--- preprocess ---\n%s\n--- parse ---\n%s", preprocessed, parsed)
 	}
-	for label, emitted := range map[string]string{"Parse": parsed, "Preprocess": preprocessed} {
-		if got := executeTemplate(t, name, emitted, data); got != wantHTML {
-			t.Errorf("%s rendered %q, want %q", label, got, wantHTML)
+	for _, tc := range []struct {
+		label   string
+		emitted string
+	}{
+		{label: "Parse", emitted: parsed},
+		{label: "Preprocess", emitted: preprocessed},
+	} {
+		if got := executeTemplate(t, name, tc.emitted, data); got != wantHTML {
+			t.Errorf("%s rendered %q, want %q", tc.label, got, wantHTML)
 		}
 	}
 
@@ -63,10 +71,8 @@ func TestPublicAPIParseAndPreprocess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Preprocess with an include: %v", err)
 	}
-	const wantIncludeHTML = `<div><p>pug widget</p><p>jade only</p></div>`
-	if got := executeTemplate(t, includeName, emitted, nil); got != wantIncludeHTML {
-		t.Fatalf("Preprocess include rendered %q, want %q\n%s", got, wantIncludeHTML, emitted)
-	}
+	includeHTML := executeTemplate(t, includeName, emitted, nil)
+	assertRenderedSnapshot(t, "include", includeHTML)
 
 	// A nil fs.FS is documented to fall back to the OS filesystem, so a
 	// Compiler can stand in for the package-level API without an FS.
@@ -204,10 +210,8 @@ func TestPublicAPICompiler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compile with WithDir: %v", err)
 	}
-	const wantIncludes = `<div><p>pug widget</p><p>jade only</p></div>`
-	if got := executeTemplate(t, "page.pug", emitted, nil); got != wantIncludes {
-		t.Fatalf("WithDir compile rendered %q, want %q\n%s", got, wantIncludes, emitted)
-	}
+	withDirHTML := executeTemplate(t, "page.pug", emitted, nil)
+	assertRenderedSnapshot(t, "with_dir", withDirHTML)
 
 	// The method form is the documented preprocessor binding and must be the
 	// same pipeline as Compile.
@@ -224,9 +228,8 @@ func TestPublicAPICompiler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Compile raw includes: %v", err)
 	}
-	if got, want := executeTemplate(t, "v2/includes/index-a.pug", raw, nil), readGolden(t, fsys, "v2/includes/index-a.html"); got != want {
-		t.Fatalf("raw include rendered %q, want %q\n%s", got, want, raw)
-	}
+	rawHTML := executeTemplate(t, "v2/includes/index-a.pug", raw, nil)
+	assertRenderedSnapshot(t, "raw_includes", rawHTML)
 
 	// The expression language applies to the page and every included partial.
 	exprSource, err := fs.ReadFile(fsys, "expressions/includes/page.pug")
@@ -241,9 +244,8 @@ func TestPublicAPICompiler(t *testing.T) {
 	if !strings.Contains(exprEmitted, "{{ (add .Title \"!\") }}") {
 		t.Fatalf("the compiler did not translate the page expression:\n%s", exprEmitted)
 	}
-	if got, want := executeTemplate(t, "page.pug", exprEmitted, expressionFixtureData()), readGolden(t, fsys, "expressions/includes/page.html"); got != want {
-		t.Fatalf("rendered %q, want %q\n%s", got, want, exprEmitted)
-	}
+	exprHTML := executeTemplate(t, "page.pug", exprEmitted, expressionFixtureData())
+	assertRenderedSnapshot(t, "expression_includes", exprHTML)
 }
 
 // TestPublicAPIErrors covers the documented error behavior on both entry

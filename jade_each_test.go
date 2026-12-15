@@ -24,9 +24,8 @@ type eachUser struct {
 	Email string
 }
 
-// eachFixtureDir locates testdata/each relative to this test file. The legacy
-// golden-text harness changes the process working directory, so the executable
-// fixtures must not rely on it.
+// eachFixtureDir locates testdata/each relative to this test file. The
+// snapshot tests must not depend on the process working directory.
 func eachFixtureDir(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -50,7 +49,8 @@ func eachFixtureData() map[string]any {
 
 // TestEachFixtures compiles every .pug fixture under testdata/each/, parses the
 // emitted source with html/template, executes it with eachFixtureData and
-// compares the HTML with the neighbouring .html file.
+// compares the rendered HTML with its cupaloy snapshot under .snapshots/
+// (regenerate with UPDATE_SNAPSHOTS=true go test ./...).
 func TestEachFixtures(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(eachFixtureDir(t), "*.pug"))
 	if err != nil {
@@ -84,20 +84,13 @@ func TestEachFixtures(t *testing.T) {
 				t.Fatalf("execute emitted template: %v\n%s", err, emitted)
 			}
 
-			wantFile := strings.TrimSuffix(file, ".pug") + ".html"
-			want, err := os.ReadFile(wantFile)
-			if err != nil {
-				t.Fatalf("read expected HTML: %v", err)
-			}
-			if got, want := out.String(), strings.TrimSuffix(string(want), "\n"); got != want {
-				t.Fatalf("rendered HTML mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", got, want, emitted)
-			}
+			assertRenderedSnapshot(t, "", out.String())
 		})
 	}
 }
 
 // TestEachEmission pins the exact range declarations and body rewrites so a
-// regression cannot be hidden behind a matching text golden.
+// regression cannot be hidden behind a matching rendered snapshot.
 func TestEachEmission(t *testing.T) {
 	cases := []struct {
 		name   string

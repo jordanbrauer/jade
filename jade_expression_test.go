@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,7 +57,7 @@ func executeExpressionTemplate(t *testing.T, name, emitted string, data any) str
 }
 
 // compileAndExecuteExpression compiles a fixture, parses the emitted source,
-// executes it and compares the rendered HTML with its .html golden.
+// executes it and returns the rendered HTML for cupaloy snapshot comparison.
 func compileAndExecuteExpression(t *testing.T, fsys fs.FS, c *jade.Compiler, name string, data any) (string, string) {
 	t.Helper()
 	emitted, err := compileFromFS(t, c, fsys, name)
@@ -71,9 +69,10 @@ func compileAndExecuteExpression(t *testing.T, fsys fs.FS, c *jade.Compiler, nam
 
 // TestExpressionFixtures is the expression acceptance path: a real .pug fixture
 // compiles, the emitted source parses as html/template with RuntimeFuncMap,
-// executes with fixture data, and matches its golden. The emitted-source
-// assertions pin the translation itself so a matching golden cannot hide a
-// rewrite.
+// executes with fixture data, and matches its cupaloy snapshot under
+// .snapshots/ (regenerate with UPDATE_SNAPSHOTS=true go test ./...). The
+// emitted-source assertions pin the translation itself so a matching snapshot
+// cannot hide a rewrite.
 func TestExpressionFixtures(t *testing.T) {
 	fsys := fixtureFS(t)
 	c := jade.New(fsys)
@@ -159,16 +158,7 @@ func TestExpressionFixtures(t *testing.T) {
 				t.Fatalf("emitted expression source contains compiler error text:\n%s", emitted)
 			}
 
-			golden := strings.TrimSuffix(tc.name, ".pug") + ".html"
-			if *updateFixtures {
-				path := filepath.Join(fixtureRoot(t), filepath.FromSlash(golden))
-				if err := os.WriteFile(path, []byte(rendered+"\n"), 0o644); err != nil {
-					t.Fatalf("write golden %s: %v", golden, err)
-				}
-			}
-			if want := readGolden(t, fsys, golden); rendered != want {
-				t.Fatalf("rendered expression fixture mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", rendered, want, emitted)
-			}
+			assertRenderedSnapshot(t, "", rendered)
 		})
 	}
 }
@@ -182,6 +172,7 @@ func TestExpressionUnescapedOutput(t *testing.T) {
 	data := map[string]any{"Markup": "<b>hi</b>", "Greeting": "Hello"}
 
 	emitted, rendered := compileAndExecuteExpression(t, fsys, c, "expressions/trusted.pug", data)
+	assertRenderedSnapshot(t, "", rendered)
 	wantEmitted := []string{
 		`<p id="escaped">{{ .Markup }}</p>`,
 		`<p id="unescaped">{{ safeHTML (.Markup) }}</p>`,

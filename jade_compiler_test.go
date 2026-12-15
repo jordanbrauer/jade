@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -59,17 +58,6 @@ func compileAndExecute(t *testing.T, c *jade.Compiler, fsys fs.FS, name string, 
 	return emitted, executeTemplate(t, name, emitted, data)
 }
 
-// readGolden reads the .html golden next to a fixture.
-func readGolden(t *testing.T, fsys fs.FS, name string) string {
-	t.Helper()
-	golden := strings.TrimSuffix(name, path.Ext(name)) + ".html"
-	want, err := fs.ReadFile(fsys, golden)
-	if err != nil {
-		t.Fatalf("read golden %s: %v", golden, err)
-	}
-	return strings.TrimSuffix(string(want), "\n")
-}
-
 func fixtureFS(t *testing.T) fs.FS {
 	t.Helper()
 	return os.DirFS(fixtureRoot(t))
@@ -79,45 +67,37 @@ func fixtureFS(t *testing.T) fs.FS {
 // relative to the including template over the caller's filesystem and that the
 // composed source parses and renders. Coverage: nested directories, the
 // .pug-before-.jade precedence, the .jade alias, .js/.css/.tpl/.md raw
-// includes, and an include inside a tag.
+// includes, and an include inside a tag. Rendered outputs are cupaloy
+// snapshots under .snapshots/ (regenerate with UPDATE_SNAPSHOTS=true go test ./...).
 func TestCompilerIncludesExecute(t *testing.T) {
 	fsys := fixtureFS(t)
 	c := jade.New(fsys)
 
 	cases := []struct {
-		name   string
-		data   any
-		golden string // golden path; empty means want is used
-		want   string
+		name string
+		data any
 	}{
 		{
 			// Extensionless paths prefer widget.pug over widget.jade, while
 			// only-jade.jade proves the alias is still found.
 			name: "includes/page.pug",
-			want: `<div><p>pug widget</p><p>jade only</p></div>`,
 		},
 		{
-			name:   "v2/includes/index.pug",
-			golden: "v2/includes/index.html",
+			name: "v2/includes/index.pug",
 		},
 		{
 			// style.css and script.js are inlined verbatim, not parsed as Pug.
-			name:   "v2/includes/index-a.pug",
-			golden: "v2/includes/index-a.html",
+			name: "v2/includes/index-a.pug",
 		},
 		{
 			// .tpl and .md are raw extensions too (decision-17).
 			name: "includes/raw/page.pug",
-			want: "<div class=\"notice\"><em>raw template fragment</em>\n</div>" +
-				"<div class=\"notes\"># Notes\n\n- one\n- two\n</div>",
 		},
 		{
 			name: "includes/only-jade.jade",
-			want: `<p>jade only</p>`,
 		},
 		{
 			name: "includes/widget.jade",
-			want: `<p>jade widget</p>`,
 		},
 	}
 
@@ -125,13 +105,7 @@ func TestCompilerIncludesExecute(t *testing.T) {
 		tc := tc
 		t.Run(strings.ReplaceAll(tc.name, "/", "_"), func(t *testing.T) {
 			emitted, html := compileAndExecute(t, c, fsys, tc.name, tc.data)
-			want := tc.want
-			if tc.golden != "" {
-				want = readGolden(t, fsys, tc.golden)
-			}
-			if html != want {
-				t.Fatalf("rendered HTML mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", html, want, emitted)
-			}
+			assertRenderedSnapshot(t, "", html)
 			if strings.Contains(emitted, "{{ Error ") {
 				t.Fatalf("emitted source contains compiler error text:\n%s", emitted)
 			}
@@ -292,29 +266,26 @@ func TestCompilerDiagnostics(t *testing.T) {
 // TestCompilerInheritanceComposes proves extends/block/append/prepend compose
 // into one valid html/template source that executes. A child template that
 // extends a base must emit the base exactly once with the child's block bodies
-// in place, and an unchanged block keeps the base's default body.
+// in place, and an unchanged block keeps the base's default body. Rendered
+// outputs are cupaloy snapshots under .snapshots/ (regenerate with
+// UPDATE_SNAPSHOTS=true go test ./...).
 func TestCompilerInheritanceComposes(t *testing.T) {
 	fsys := fixtureFS(t)
 	c := jade.New(fsys)
 	data := map[string]any{"Title": "Pets", "Pets": []string{"cat", "dog"}}
 
-	cases := []struct {
-		name   string
-		golden string
-	}{
-		{name: "v2/inheritance/page-a.pug", golden: "v2/inheritance/page-a.html"},
-		{name: "v2/inheritance/page-b.pug", golden: "v2/inheritance/page-b.html"},
-		{name: "v2/inheritance/page-c.pug", golden: "v2/inheritance/page-c.html"},
-		{name: "v2/inheritance/sub-page.pug", golden: "v2/inheritance/sub-page.html"},
+	cases := []string{
+		"v2/inheritance/page-a.pug",
+		"v2/inheritance/page-b.pug",
+		"v2/inheritance/page-c.pug",
+		"v2/inheritance/sub-page.pug",
 	}
 
-	for _, tc := range cases {
-		tc := tc
-		t.Run(strings.ReplaceAll(tc.name, "/", "_"), func(t *testing.T) {
-			emitted, html := compileAndExecute(t, c, fsys, tc.name, data)
-			if want := readGolden(t, fsys, tc.golden); html != want {
-				t.Fatalf("rendered HTML mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", html, want, emitted)
-			}
+	for _, name := range cases {
+		name := name
+		t.Run(strings.ReplaceAll(name, "/", "_"), func(t *testing.T) {
+			emitted, html := compileAndExecute(t, c, fsys, name, data)
+			assertRenderedSnapshot(t, "", html)
 			// decision-11: composition must not duplicate top-level
 			// definitions; the layout is inlined once.
 			for _, tag := range []string{"<html", "<head", "<body"} {
@@ -340,12 +311,10 @@ func TestCompilerInheritanceComposes(t *testing.T) {
 	// `prepend head` and `block prepend head` both insert before the base
 	// block body, in a real fixture pair under testdata/compiler.
 	prependData := map[string]any{"Title": "Prepend"}
-	wantPrepend := readGolden(t, fsys, "compiler/inheritance/page.pug")
 	prepended, prependHTML := compileAndExecute(t, c, fsys, "compiler/inheritance/page.pug", prependData)
-	if prependHTML != wantPrepend {
-		t.Fatalf("prepended block rendered %q, want %q\n%s", prependHTML, wantPrepend, prepended)
-	}
+	assertRenderedSnapshot(t, "compiler_inheritance_page", prependHTML)
 	_, blockPrependHTML := compileAndExecute(t, c, fsys, "compiler/inheritance/page-block.pug", prependData)
+	assertRenderedSnapshot(t, "compiler_inheritance_page_block", blockPrependHTML)
 	if blockPrependHTML != prependHTML {
 		t.Fatalf("`prepend` and `block prepend` rendered differently:\n%s\n%s", prependHTML, blockPrependHTML)
 	}
@@ -384,9 +353,8 @@ func TestCompilerWithDir(t *testing.T) {
 		if got != want {
 			t.Fatalf("WithDir output for %s differs from the root-relative compile\n--- got ---\n%s\n--- want ---\n%s", name, got, want)
 		}
-		if html := executeTemplate(t, name, got, data); html != readGolden(t, fsys, "v2/inheritance/"+name) {
-			t.Fatalf("WithDir rendered HTML mismatch for %s:\n%s", name, html)
-		}
+		html := executeTemplate(t, name, got, data)
+		assertRenderedSnapshot(t, name, html)
 	}
 
 	// A diagnostic from a scoped compile names the resolved path inside the
@@ -424,23 +392,17 @@ func TestCompilerHasNoPageMarker(t *testing.T) {
 	data := map[string]any{"Title": "Pets", "Pets": []string{"cat", "dog"}}
 
 	layout, layoutHTML := compileAndExecute(t, c, fsys, "v2/inheritance/layout.pug", data)
-	const wantLayout = `<html><head><title>My Site - Pets</title><script src="/jquery.js"></script></head>` +
-		`<body><div id="footer"><p>some footer content</p></div></body></html>`
-	if layoutHTML != wantLayout {
-		t.Fatalf("standalone layout rendered %q, want %q", layoutHTML, wantLayout)
-	}
+	assertRenderedSnapshot(t, "layout", layoutHTML)
 	if n := strings.Count(layout, "<html"); n != 1 {
 		t.Fatalf("standalone layout emitted %d <html> definitions:\n%s", n, layout)
 	}
 
 	_, footHTML := compileAndExecute(t, c, fsys, "v2/includes/inc/foot.pug", nil)
-	const wantFoot = `<footer id="footer"><p>Copyright (c) foobar</p></footer>`
-	if footHTML != wantFoot {
-		t.Fatalf("standalone include partial rendered %q, want %q", footHTML, wantFoot)
-	}
+	assertRenderedSnapshot(t, "foot", footHTML)
 
 	// The same layout file, now used as the base of an extending page.
 	page, pageHTML := compileAndExecute(t, c, fsys, "v2/inheritance/page-a.pug", data)
+	assertRenderedSnapshot(t, "page-a", pageHTML)
 	if pageHTML == layoutHTML {
 		t.Fatal("extending page rendered the unmodified layout")
 	}
@@ -482,9 +444,8 @@ func TestPreprocessCompatibility(t *testing.T) {
 		t.Fatalf("package Preprocess output differs from Parse:\n--- preprocess ---\n%s\n--- parse ---\n%s", gotEmitted, wantEmitted)
 	}
 	data := map[string]any{"Name": "Ada", "Email": "ada@example.com"}
-	if html := executeTemplate(t, name, gotEmitted, data); html != readGolden(t, fsys, name) {
-		t.Fatalf("package Preprocess rendered HTML mismatch:\n%s", html)
-	}
+	html := executeTemplate(t, name, gotEmitted, data)
+	assertRenderedSnapshot(t, "v1_text", html)
 
 	// The compiler method and Compile are the same pipeline.
 	compiled, err := compilerPreprocessor("includes/page.pug", []byte("div\n  include widget\n  include only-jade\n"))
@@ -498,9 +459,8 @@ func TestPreprocessCompatibility(t *testing.T) {
 	if compiled != direct {
 		t.Fatalf("Compiler.Preprocess output differs from Compile:\n--- preprocess ---\n%s\n--- compile ---\n%s", compiled, direct)
 	}
-	if html := executeTemplate(t, "includes/page.pug", compiled, nil); html != `<div><p>pug widget</p><p>jade only</p></div>` {
-		t.Fatalf("compiler Preprocess rendered HTML mismatch: %s", html)
-	}
+	includeHTML := executeTemplate(t, "includes/page.pug", compiled, nil)
+	assertRenderedSnapshot(t, "compiler_preprocess_include", includeHTML)
 
 	// A package-level caller that does use a relative include keeps resolving
 	// through the OS filesystem via ReadFunc, as Parse always has.
@@ -513,9 +473,8 @@ func TestPreprocessCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("package Preprocess with includes: %v", err)
 	}
-	if html := executeTemplate(t, includesName, includesEmitted, nil); html != readGolden(t, fsys, "v1/includes.pug") {
-		t.Fatalf("package Preprocess rendered include HTML mismatch:\n%s", html)
-	}
+	includesHTML := executeTemplate(t, includesName, includesEmitted, nil)
+	assertRenderedSnapshot(t, "v1_includes", includesHTML)
 
 	// A nil filesystem is documented to fall back to the OS, so a compiler can
 	// stand in for the package-level API without a caller-supplied FS.
@@ -542,18 +501,15 @@ func TestLegacyFileSystemAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseWithFileSystem: %v", err)
 	}
-	const want = `<div><p>pug widget</p><p>jade only</p></div>`
-	if html := executeTemplate(t, "includes/page.pug", emitted, nil); html != want {
-		t.Fatalf("ParseWithFileSystem rendered %q, want %q", html, want)
-	}
+	fsHTML := executeTemplate(t, "includes/page.pug", emitted, nil)
+	assertRenderedSnapshot(t, "ParseWithFileSystem", fsHTML)
 
 	emitted, err = jade.ParseFileFromFileSystem("includes/page.pug", hfs)
 	if err != nil {
 		t.Fatalf("ParseFileFromFileSystem: %v", err)
 	}
-	if html := executeTemplate(t, "includes/page.pug", emitted, nil); html != want {
-		t.Fatalf("ParseFileFromFileSystem rendered %q, want %q", html, want)
-	}
+	fileHTML := executeTemplate(t, "includes/page.pug", emitted, nil)
+	assertRenderedSnapshot(t, "ParseFileFromFileSystem", fileHTML)
 }
 
 // TestCompilerConcurrentUse proves a Compiler holds no per-compile state: the
@@ -568,9 +524,8 @@ func TestCompilerConcurrentUse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	if html := executeTemplate(t, "page-a.pug", want, data); html != readGolden(t, fsys, "v2/inheritance/page-a.html") {
-		t.Fatalf("rendered HTML mismatch:\n%s", html)
-	}
+	html := executeTemplate(t, "page-a.pug", want, data)
+	assertRenderedSnapshot(t, "page-a", html)
 
 	var wg sync.WaitGroup
 	results := make([]string, 8)

@@ -118,15 +118,13 @@ var frontendAttributes = map[string]map[string]string{
 
 // TestFrontendAttributeInterop is the decision-15 acceptance test: the HTMX,
 // Alpine and Tailwind fixture compiles through the FS-aware compiler, parses
-// and executes as html/template, renders to its golden, and every attribute
+// and executes as html/template, matches its cupaloy snapshot under .snapshots/
+// (regenerate with UPDATE_SNAPSHOTS=true go test ./...), and every attribute
 // name and value survives into the parsed DOM exactly.
 func TestFrontendAttributeInterop(t *testing.T) {
 	fsys := fixtureFS(t)
 	emitted, rendered := compileAndExecute(t, jade.New(fsys), fsys, frontendFixture, frontendData)
-
-	if want := readGolden(t, fsys, frontendFixture); rendered != want {
-		t.Fatalf("rendered HTML mismatch\n--- got ---\n%s\n--- want ---\n%s\n--- emitted ---\n%s", rendered, want, emitted)
-	}
+	assertRenderedSnapshot(t, "", rendered)
 
 	got := elementAttributes(t, rendered)
 	for id, want := range frontendAttributes {
