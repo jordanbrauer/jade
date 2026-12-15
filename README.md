@@ -14,8 +14,12 @@ explicit trusted-output markers.
 .pug source  ->  jade compiler  ->  html/template source  ->  html/template  ->  HTML
 ```
 
+Jade was renamed to Pug in 2016; this library uses `.pug` canonically and keeps
+`.jade` as a compatibility alias. See [Is Jade the same as
+Pug?](https://jade-lang.com/is-jade-the-same-as-pug) for the naming history.
+
 **Status:** pre-1.0. The v1 compiler feature set is implemented and covered by
-executable tests, but the API may change before a tagged release.
+executable tests, but the API may change before 1.0.
 
 ## Install
 
@@ -588,6 +592,8 @@ output, and the supported Pug-shaped subset.
 
 ## References
 
+- [Is Jade the same as Pug?](https://jade-lang.com/is-jade-the-same-as-pug) —
+  naming history for Jade and Pug.
 - [Pug language reference](https://pugjs.org/language/)
 - [Amber](https://github.com/eknkc/amber) — reference for compiling a
   Jade-like syntax and a Go expression subset to `html/template`; not a
