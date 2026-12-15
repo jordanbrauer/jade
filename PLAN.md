@@ -111,7 +111,7 @@ Joker/jade's `html/template` mode is a text emitter, not a working Pug
 renderer. The known `each` bug is structural:
 
 ```go
-// config.go (upstream)
+// upstream config.go
 cond__for = "{{/* %s, %s */}}{{ range %s }}"
 ```
 
@@ -591,6 +591,50 @@ Two consequences worth keeping straight:
   `jade.RuntimeFuncMap`, expose `Preprocess`. No Pug parsing lives in the
   consumer.
 
+### 5.7 Package layout
+
+The root `jade` package is a thin public facade; all compilation machinery
+lives in focused internal packages with an acyclic dependency graph:
+
+```text
+internal/syntax   (tokens, positions; stdlib only)
+  ├── internal/lexer
+  └── internal/ast
+internal/expr     (Go-expression translator; stdlib only)
+internal/runtime  (template runtime helpers; stdlib only)
+
+internal/ast + internal/expr + internal/lexer + internal/syntax
+  └── internal/bind
+
+internal/ast + internal/lexer + internal/syntax
+  └── internal/parser
+        └── internal/loader (adds internal/ast, internal/syntax, fs.FS)
+
+internal/ast + internal/runtime + internal/syntax
+  └── internal/emit
+
+internal/compile (orchestration; goldmark for :markdown)
+  ├── internal/ast, internal/bind, internal/emit, internal/loader,
+  ├── internal/parser, internal/runtime, internal/syntax
+  └── consumed by root package jade (plus internal/runtime)
+```
+
+Constraints enforced by `architecture_test.go`:
+
+- `internal/ast` has no emitter, runtime, filesystem (`io/fs`, `os`,
+  `path/filepath`, `net/http`) or public `jade` dependency.
+- No internal package imports the public `jade` package; third-party imports
+  are limited to goldmark in `internal/compile`.
+- Each compile receives explicit, immutable configuration (format tokens,
+  HTML/XML output mode, tab size, directory, filters, filesystem). There are
+  no mutable global compiler configuration values or emission state;
+  `config.go` and the undocumented upstream exports (`Config`,
+  `ReplaseTokens`, `UseGoFilter`, `TabSize`, `ReadFunc`) are deleted rather
+  than shimmed.
+- Internal packages use no `jade_` file prefix, and generated stringers live
+  beside the types they stringify (`internal/ast/node_string.go`,
+  `internal/syntax/token_string.go`).
+
 ---
 
 ## 6. Phases and acceptance criteria
@@ -988,8 +1032,11 @@ compiler.
 - [`docs/compiler-api.md`](docs/compiler-api.md) — public compiler API, error
   behavior, include policy and the compiler-only boundary.
 - `README.md` — fork scope, status, usage, and non-goals.
-- `config.go`, `jade_node.go`, `jade_parse.go`, `jade_lex.go` — current
-  emitter/parser/lexer.
+- `internal/syntax`, `internal/lexer`, `internal/ast`, `internal/expr`,
+  `internal/bind`, `internal/parser`, `internal/loader`, `internal/runtime`,
+  `internal/emit`, `internal/compile` — compiler pipeline packages; root
+  `jade` is the public facade. `architecture_test.go` enforces their import
+  boundaries.
 - `testdata/v1`, `testdata/v2` — upstream fixtures, including the broken
   `each`/conditionals output. The codegen-specific filter fixtures were
   retired with `cmd/jade`.

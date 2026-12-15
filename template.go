@@ -1,9 +1,10 @@
-// Jade.go - template engine. Package implements Jade-lang templates for generating Go html/template output.
+// Package jade compiles Pug-shaped templates to Go html/template source.
 package jade
 
 import (
 	"io/fs"
 	"net/http"
+	"os"
 
 	"github.com/jordanbrauer/jade/internal/compile"
 )
@@ -43,13 +44,11 @@ func Parse(fname string, text []byte) (string, error) {
 	return compileWith(packageConfig(), fname, text)
 }
 
-// packageConfig captures the legacy package-level globals for one compile.
+// packageConfig builds the explicit per-compile configuration for the
+// package-level entry points: HTML output mode, the default tab width, and the
+// OS filesystem when includes need resolving.
 func packageConfig() compile.Config {
-	return compile.Config{
-		TabSize:  TabSize,
-		ReadFile: ReadFunc,
-		Emit:     emitConfig(OutputHTML),
-	}
+	return compileConfig(nil, OutputHTML)
 }
 
 // compileWith delegates one compile to internal/compile and converts its
@@ -64,17 +63,16 @@ func compileWith(cfg compile.Config, name string, source []byte) (string, error)
 
 // Preprocess compiles Pug source without a caller-supplied filesystem, which is
 // the shape a view engine's Preprocessor hook expects. It is equivalent to
-// Parse: includes and extends that are not absolute resolve against the OS
-// filesystem via ReadFunc. Callers that load templates from an embed.FS or an
-// overlay
-// should build a Compiler with New and bind its Preprocess method instead.
+// Parse: includes and extends resolve against the OS filesystem. Callers that
+// load templates from an embed.FS or an overlay should build a Compiler with
+// New and bind its Preprocess method instead.
 func Preprocess(name string, source []byte) (string, error) {
 	return Parse(name, source)
 }
 
-// ParseFile parse the jade template file in given filename
+// ParseFile parses the jade template file in the given filename.
 func ParseFile(fname string) (string, error) {
-	text, err := ReadFunc(fname)
+	text, err := os.ReadFile(fname)
 	if err != nil {
 		return "", err
 	}

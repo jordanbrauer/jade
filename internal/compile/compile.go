@@ -17,11 +17,10 @@ import (
 )
 
 // Config is the explicit, immutable configuration for one compilation or
-// compiler instance. The public facade maps its options and legacy globals onto
-// this struct.
+// compiler instance. The public facade maps its options onto this struct.
 type Config struct {
 	// FS is the filesystem includes and extends resolve through. A nil FS
-	// falls back to OS reads through ReadFile or os.ReadFile.
+	// falls back to OS reads through the loader's OS filesystem path.
 	FS fs.FS
 
 	// Dir scopes template names and include resolution to a subtree of FS.
@@ -36,12 +35,27 @@ type Config struct {
 	// TabSize is the indentation width in spaces of one tab character.
 	TabSize int
 
-	// ReadFile reads from the OS filesystem when FS is nil.
-	ReadFile func(name string) ([]byte, error)
-
-	// Emit carries the explicit format tokens, HTML/XML output mode and
-	// legacy GolangMode for this compile.
+	// Emit carries the explicit format tokens and HTML/XML output mode for
+	// this compile.
 	Emit emit.Config
+}
+
+// DefaultConfig builds the explicit, immutable configuration for one compile:
+// the supplied filesystem, tab size, default emitter format tokens and the
+// requested HTML/XML output mode.
+func DefaultConfig(fsys fs.FS, tabSize int, xml bool) Config {
+	mode := emit.OutputHTML
+	if xml {
+		mode = emit.OutputXML
+	}
+	return Config{
+		FS:      fsys,
+		TabSize: tabSize,
+		Emit: emit.Config{
+			Format:     emit.DefaultFormat(),
+			OutputMode: mode,
+		},
+	}
 }
 
 // normalized fills defaults for an internal compile request.
@@ -60,8 +74,8 @@ func Compile(cfg Config, name string, source []byte) (string, error) {
 }
 
 // CompileFile reads a template file through cfg's filesystem and runs the full
-// compile pipeline. The template keeps the supplied name, matching the legacy
-// ParseFileFromFileSystem behavior.
+// compile pipeline. The template keeps the supplied name, matching
+// ParseFileFromFileSystem.
 func CompileFile(cfg Config, name string) (string, error) {
 	cfg = cfg.normalized()
 	l := newLoader(cfg)
@@ -76,11 +90,10 @@ func CompileFile(cfg Config, name string) (string, error) {
 // newLoader builds the internal loader for one compile configuration.
 func newLoader(cfg Config) *loader.Loader {
 	return loader.New(loader.Config{
-		FS:       cfg.FS,
-		TabSize:  cfg.TabSize,
-		XML:      cfg.Emit.OutputMode == emit.OutputXML,
-		Filters:  filterLookup(cfg.Filters),
-		ReadFile: cfg.ReadFile,
+		FS:      cfg.FS,
+		TabSize: cfg.TabSize,
+		XML:     cfg.Emit.OutputMode == emit.OutputXML,
+		Filters: filterLookup(cfg.Filters),
 	})
 }
 
@@ -120,16 +133,15 @@ func cleanDir(dir string) string {
 	return p
 }
 
-// httpFileSystem adapts the legacy http.FileSystem API to io/fs so the
-// package-level ParseWithFileSystem entry points share the compiler's include
-// resolution.
+// httpFileSystem adapts the http.FileSystem API to io/fs so the package-level
+// ParseWithFileSystem entry points share the compiler's include resolution.
 type httpFileSystem struct{ hfs http.FileSystem }
 
 func (h httpFileSystem) Open(name string) (fs.File, error) {
 	return h.hfs.Open(loader.FSPath(name))
 }
 
-// HTTPFileSystem adapts an http.FileSystem to an io/fs.FS for the legacy
+// HTTPFileSystem adapts an http.FileSystem to an io/fs.FS for the
 // package-level filesystem entry points.
 func HTTPFileSystem(hfs http.FileSystem) fs.FS {
 	return httpFileSystem{hfs}

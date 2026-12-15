@@ -204,11 +204,7 @@ func (e *emitter) text(n *ast.Text) {
 	case syntax.TokenComment:
 		fmt.Fprintf(&e.buf, e.cfg.Format.TextComment, n.Text)
 	default:
-		if !e.cfg.GolangMode {
-			fmt.Fprintf(&e.buf, e.cfg.Format.TextStr, n.Text)
-		} else {
-			fmt.Fprintf(&e.buf, e.cfg.Format.TextStr, bytes.Replace(n.Text, []byte("`"), []byte("`+\"`\"+`"), -1))
-		}
+		fmt.Fprintf(&e.buf, e.cfg.Format.TextStr, n.Text)
 	}
 }
 

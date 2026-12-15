@@ -23,7 +23,7 @@ import (
 
 // TestPublicAPIParseAndPreprocess covers Parse and Preprocess: both accept
 // (name, source), return the same html/template source, execute, and keep
-// reading relative includes through the OS filesystem via ReadFunc.
+// reading relative includes through the OS filesystem.
 func TestPublicAPIParseAndPreprocess(t *testing.T) {
 	const (
 		name        = "greeting.pug"

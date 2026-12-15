@@ -13,9 +13,9 @@ const (
 	OutputXML
 )
 
-// Format holds the template-source format tokens used by the emitter. The
-// legacy ReplaseTokens public configuration is mapped onto this struct by the
-// root package; the emitter itself only consumes the explicit Format value.
+// Format holds the template-source format tokens used by the emitter. Each
+// compile supplies an explicit Format value; the emitter never reads package
+// globals or mutable format state.
 type Format struct {
 	TagBgn    string
 	TagEnd    string
@@ -23,7 +23,6 @@ type Format struct {
 	TagArgEsc string
 	TagArgUne string
 	TagArgStr string
-	TagArgAdd string
 	TagArgBgn string
 	TagArgEnd string
 
@@ -44,20 +43,15 @@ type Format struct {
 	CodeElseIf      string
 	CodeCaseWhen    string
 	CodeCaseDef     string
-	CodeMixBlock    string
 
 	TextStr     string
 	TextComment string
 
-	MixinBgn         string
-	MixinEnd         string
-	MixinVarBgn      string
-	MixinVar         string
-	MixinVarRest     string
-	MixinVarEnd      string
-	MixinVarBlockBgn string
-	MixinVarBlock    string
-	MixinVarBlockEnd string
+	MixinBgn    string
+	MixinEnd    string
+	MixinVarBgn string
+	MixinVar    string
+	MixinVarEnd string
 }
 
 // DefaultFormat returns the standard html/template emission format tokens.
@@ -69,7 +63,6 @@ func DefaultFormat() Format {
 		TagArgEsc: ` %s="{{ print %s }}"`,
 		TagArgUne: ` %s="{{ safeHTML (%s) }}"`,
 		TagArgStr: ` %s="%s"`,
-		TagArgAdd: `%s " " %s`,
 		TagArgBgn: "",
 		TagArgEnd: "",
 
@@ -87,9 +80,6 @@ func DefaultFormat() Format {
 		CodeUnescaped:   "{{ safeHTML (%s) }}",
 		CodeElse:        "{{ else }}",
 		CodeElseIf:      "{{ else if %s }}",
-		// CodeMixBlock is retained for Config compatibility; mixin blocks are
-		// lowered into real nodes before emission.
-		CodeMixBlock: "{{/* block */}}",
 
 		// A Pug case block compiles to an equality chain over one captured
 		// value. CondCase takes the variable name, the case expression, the same
@@ -106,21 +96,13 @@ func DefaultFormat() Format {
 		MixinEnd:    "",
 		MixinVarBgn: "",
 		MixinVar:    "{{ $%s := %s }}",
-		// MixinVarRest is retained for Config compatibility; rest parameters
-		// bind through a `list` helper call via MixinVar.
-		MixinVarRest: "{{ $%s := %#v }}",
-		MixinVarEnd:  "\n",
-		// Mixin block slots are retained for Config compatibility; mixin
-		// blocks are lowered before emission.
-		MixinVarBlockBgn: "",
-		MixinVarBlock:    "",
-		MixinVarBlockEnd: "",
+		MixinVarEnd: "\n",
 	}
 }
 
-// Config is the explicit format and output-mode configuration for one emit.
+// Config is the explicit, immutable format-token and output-mode configuration
+// for one emit.
 type Config struct {
 	Format     Format
 	OutputMode OutputMode
-	GolangMode bool
 }

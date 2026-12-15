@@ -53,7 +53,7 @@ func (e *Error) Unwrap() error { return e.Err }
 
 // convertError adapts an internal compile diagnostic to the public *Error
 // contract, preserving name, source position, message and unwrap cause. Other
-// errors (for example legacy file reads) are returned unchanged.
+// errors (for example OS file reads) are returned unchanged.
 func convertError(err error) error {
 	if err == nil {
 		return nil

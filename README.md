@@ -318,8 +318,8 @@ var preprocess Preprocessor = compiler.Preprocess
 ```
 
 The compiler is safe for concurrent use when its options and filters are safe.
-`Parse`/`Preprocess` use the OS filesystem (`ReadFunc`) for includes; use
-`New(fsys)` for `embed.FS`, `os.DirFS`, or merged overlays.
+`Parse`/`Preprocess` use the OS filesystem for includes; use `New(fsys)` for
+`embed.FS`, `os.DirFS`, or merged overlays.
 
 ## Filters
 
@@ -482,6 +482,35 @@ Not supported:
 - **Markdown:** goldmark runs in safe mode, so raw HTML in Markdown is omitted.
 - **Templates are app code:** the compiler does not sandbox templates or
   filters.
+
+## Package architecture
+
+The public `jade` package is a thin facade over focused internal packages. Each
+compile receives explicit configuration (format tokens, HTML/XML output mode,
+tab size, compiler directory, filter registry and filesystem); there are no
+mutable global compiler configuration values or legacy compatibility surfaces.
+The undocumented upstream exports (`Config`, `ReplaseTokens`, `UseGoFilter`,
+`TabSize`, `ReadFunc`) and `config.go` were deleted rather than shimmed.
+
+| Package | Responsibility | Depends on (internal) |
+|---|---|---|
+| `internal/syntax` | Lexical token kinds and source positions | none |
+| `internal/lexer` | Pug scanner with explicit tab size | `syntax` |
+| `internal/ast` | Pure syntax tree, attributes, mixin nodes and `NodeType` stringer | `syntax` |
+| `internal/expr` | Go-expression subset translator | none |
+| `internal/bind` | Lexical scope and binding pass | `ast`, `expr`, `lexer`, `syntax` |
+| `internal/parser` | Token-to-AST grammar and parse-time composition boundary | `ast`, `lexer`, `syntax` |
+| `internal/loader` | `fs.FS` path resolution, includes/extends, cycles and raw includes | `ast`, `parser`, `syntax` |
+| `internal/runtime` | `RuntimeFuncMap` helpers, escaping and spread attributes | none |
+| `internal/emit` | Explicitly configured `html/template` emitter | `ast`, `runtime`, `syntax` |
+| `internal/compile` | Pipeline orchestration, filters, lowering, XML validation and diagnostics | `ast`, `bind`, `emit`, `loader`, `parser`, `runtime`, `syntax` |
+| `jade` (root) | Documented public API, options, error adaptation and runtime facade | `compile`, `runtime` |
+
+`internal/ast` is deliberately free of emitter, runtime, filesystem and public
+`jade` dependencies, and no internal package imports the public package.
+Generated stringers (`node_string.go`, `token_string.go`) live beside the types
+they stringify, and internal packages do not use the `jade_` file prefix.
+`architecture_test.go` enforces this import graph and packaging layout.
 
 ## Development
 

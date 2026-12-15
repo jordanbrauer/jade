@@ -6,6 +6,17 @@ import (
 	"github.com/jordanbrauer/jade/internal/compile"
 )
 
+// defaultTabSize is the indentation width in spaces of one tab character for
+// every compile that does not supply an explicit width.
+const defaultTabSize = 4
+
+// compileConfig builds the explicit, immutable per-compile configuration for
+// the facade: the output filesystem, the default tab width, and the default
+// format tokens with the requested HTML/XML output mode.
+func compileConfig(fsys fs.FS, mode OutputMode) compile.Config {
+	return compile.DefaultConfig(fsys, defaultTabSize, mode == OutputXML)
+}
+
 // Compiler compiles Pug templates to html/template source, resolving include
 // and extends through a caller-supplied filesystem.
 //
@@ -62,18 +73,10 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 // compiler's filesystem. It returns valid html/template source or a
 // *jade.Error; a failed compile returns no source.
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
-	out, err := compile.Compile(compile.Config{
-		FS:       c.fsys,
-		Dir:      c.dir,
-		Filters:  c.filters,
-		TabSize:  TabSize,
-		ReadFile: ReadFunc,
-		Emit:     emitConfig(c.mode),
-	}, name, source)
-	if err != nil {
-		return "", convertError(err)
-	}
-	return out, nil
+	cfg := compileConfig(c.fsys, c.mode)
+	cfg.Dir = c.dir
+	cfg.Filters = c.filters
+	return compileWith(cfg, name, source)
 }
 
 // Preprocess is a Preprocessor-compatible method: it has the

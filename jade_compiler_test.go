@@ -463,7 +463,7 @@ func TestPreprocessCompatibility(t *testing.T) {
 	assertRenderedSnapshot(t, "compiler_preprocess_include", includeHTML)
 
 	// A package-level caller that does use a relative include keeps resolving
-	// through the OS filesystem via ReadFunc, as Parse always has.
+	// through the OS filesystem, as Parse always has.
 	includesName := filepath.Join(root, "v1", "includes.pug")
 	includesSource, err := os.ReadFile(includesName)
 	if err != nil {

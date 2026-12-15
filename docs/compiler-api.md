@@ -44,9 +44,9 @@ The preprocessor shape is:
 type Preprocessor func(name string, source []byte) (string, error)
 ```
 
-`Preprocess` and `Parse` read includes/extends through the OS filesystem via
-`ReadFunc`. Callers with an `embed.FS`, `os.DirFS`, or merged filesystem should
-build a `Compiler` and bind its `Preprocess` method instead.
+`Preprocess` and `Parse` resolve includes/extends through the OS filesystem.
+Callers with an `embed.FS`, `os.DirFS`, or merged filesystem should build a
+`Compiler` and bind its `Preprocess` method instead.
 
 ### FS-aware compiler
 
@@ -106,7 +106,10 @@ Requirements:
   and resolution to a subtree; diagnostics report resolved paths inside the
   filesystem.
 - `New` replaces the old upstream `New(name string) *tree` constructor, which
-  was never a documented API. `Parse` remains the standalone entry point.
+  was never a documented API. `Parse` remains the standalone entry point. The
+  undocumented upstream compatibility configuration (`Config`, `ReplaseTokens`,
+  `UseGoFilter`, `TabSize`, `ReadFunc`) is not provided; all compiler
+  configuration is explicit per compile or per `Compiler`.
 - `RuntimeFuncMap` is required when emitted source uses compiler helpers:
   merge it with app funcs before parsing the emitted template. A consumer may
   deliberately override a helper name; the compiler does not mutate a shared
@@ -549,9 +552,7 @@ Semantics:
 
 The matrix row is proven by `testdata/matrix/mixin-block.pug` (executed by
 `jade_matrix_test.go`) plus `jade_mixin_block_test.go`; no runtime helper and no
-JavaScript is involved. The legacy `ReplaseTokens.CodeMixBlock` and
-`MixinVarBlock*` slots are retained for API compatibility but no longer affect
-emission.
+JavaScript is involved.
 
 ## Trusted output (decision-14)
 
