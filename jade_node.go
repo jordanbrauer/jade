@@ -19,6 +19,89 @@ type attrSpread struct {
 	Pos  pos
 }
 
+// attrSegment is one literal or dynamic piece of a bound interpolated attribute
+// value. trusted marks Pug !{...} inside the value so the emitter routes that
+// fragment through safeHTML; html/template still applies its attribute-context
+// restrictions to the result.
+type attrSegment struct {
+	lit     string
+	expr    string
+	dynamic bool
+	trusted bool
+}
+
+// attrValue is a bound attribute value containing interpolation: literal and
+// translated-expression segments in source order.
+type attrValue struct {
+	parts []attrSegment
+}
+
+func (v *attrValue) hasTrusted() bool {
+	for _, p := range v.parts {
+		if p.dynamic && p.trusted {
+			return true
+		}
+	}
+	return false
+}
+
+// printExpr renders the segments as one html/template concatenation
+// expression. printf with %v per segment is used instead of print because
+// print/fmt.Sprint inserts spaces between adjacent non-string operands, which
+// would silently change `#{A}#{B}` for numeric values. It is used where one
+// value is needed (spread base attributes, XML attributes, and an explicit !=
+// marker).
+func (v *attrValue) printExpr() string {
+	format := make([]byte, 0, len(v.parts)*2)
+	args := make([]string, 0, len(v.parts))
+	for _, p := range v.parts {
+		if p.dynamic {
+			format = append(format, "%v"...)
+			args = append(args, p.expr)
+			continue
+		}
+		if p.lit != "" {
+			format = append(format, "%v"...)
+			args = append(args, strconv.Quote(p.lit))
+		}
+	}
+	if len(args) == 0 {
+		return `""`
+	}
+	parts := make([]string, 0, len(args)+2)
+	parts = append(parts, "printf", strconv.Quote(string(format)))
+	parts = append(parts, args...)
+	return "(" + strings.Join(parts, " ") + ")"
+}
+
+// segmentsExpr renders the segments as nested template-data lists for
+// spreadAttrs mode "interp", preserving per-segment literal, escaped and
+// trusted rendering when a spread is also present.
+func (v *attrValue) segmentsExpr() string {
+	parts := make([]string, 0, len(v.parts)+1)
+	parts = append(parts, "list")
+	for _, p := range v.parts {
+		switch {
+		case !p.dynamic:
+			parts = append(parts, `(list "lit" `+strconv.Quote(p.lit)+`)`)
+		case p.trusted:
+			parts = append(parts, `(list "trust" `+p.expr+`)`)
+		default:
+			parts = append(parts, `(list "esc" `+p.expr+`)`)
+		}
+	}
+	return "(" + strings.Join(parts, " ") + ")"
+}
+
+// combinedExpr keeps a single dynamic segment as a direct expression and
+// concatenates anything else with print.
+func (v *attrValue) combinedExpr() string {
+	if len(v.parts) == 1 && v.parts[0].dynamic {
+		return v.parts[0].expr
+	}
+	return v.printExpr()
+}
+
 type tagNode struct {
 	nodeType
 	pos
@@ -32,6 +115,12 @@ type tagNode struct {
 	// fragment separately; a string containing ` " " ` is then never mistaken
 	// for a merge boundary.
 	AttrFrags [][]string
+	// AttrFragPos mirrors AttrFrags with each fragment's source position, so a
+	// malformed interpolation diagnostic points at its attribute value.
+	AttrFragPos [][]pos
+	// AttrBound mirrors AttrName. A non-nil entry is an interpolated attribute
+	// value already translated by the binding pass; nil uses AttrCode as before.
+	AttrBound []*attrValue
 	// Spreads lists `&attributes(...)` suffixes in source order. Each is a map
 	// spread; the binder translates them in scope and the emitter merges them
 	// with shorthand/static class and id values.
@@ -53,11 +142,16 @@ func (l *tagNode) tree() *tree {
 }
 
 func (l *tagNode) attr(a, b string, c bool) {
+	l.attrPos(a, b, c, l.pos)
+}
+
+func (l *tagNode) attrPos(a, b string, c bool, p pos) {
 	for k, v := range l.AttrName {
 		// add to existing attribute
 		if v == a {
 			l.AttrCode[k] = fmt.Sprintf(tag__arg_add, l.AttrCode[k], b)
 			l.AttrFrags[k] = append(l.AttrFrags[k], b)
+			l.AttrFragPos[k] = append(l.AttrFragPos[k], p)
 			// Explicit trust wins when duplicate attributes merge: a single
 			// `!=` fragment must not be lost behind a later `=` fragment.
 			l.AttrUesc[k] = l.AttrUesc[k] || c
@@ -69,6 +163,25 @@ func (l *tagNode) attr(a, b string, c bool) {
 	l.AttrCode = append(l.AttrCode, b)
 	l.AttrUesc = append(l.AttrUesc, c)
 	l.AttrFrags = append(l.AttrFrags, []string{b})
+	l.AttrFragPos = append(l.AttrFragPos, []pos{p})
+	l.AttrBound = append(l.AttrBound, nil)
+}
+
+// attrBound returns the bound interpolated value for attribute index k, or nil.
+func (l *tagNode) attrBound(k int) *attrValue {
+	if k >= 0 && k < len(l.AttrBound) {
+		return l.AttrBound[k]
+	}
+	return nil
+}
+
+// setAttrBound stores the bound interpolated value for attribute index k,
+// growing the parallel slice when a legacy path built attributes without it.
+func (l *tagNode) setAttrBound(k int, val *attrValue) {
+	for len(l.AttrBound) <= k {
+		l.AttrBound = append(l.AttrBound, nil)
+	}
+	l.AttrBound[k] = val
 }
 
 func (l *tagNode) ifAttrArgBollean() {
@@ -80,6 +193,8 @@ func (l *tagNode) ifAttrArgBollean() {
 			l.AttrCode = append(l.AttrCode[:k], l.AttrCode[k+1:]...)
 			l.AttrUesc = append(l.AttrUesc[:k], l.AttrUesc[k+1:]...)
 			l.AttrFrags = append(l.AttrFrags[:k], l.AttrFrags[k+1:]...)
+			l.AttrFragPos = append(l.AttrFragPos[:k], l.AttrFragPos[k+1:]...)
+			l.AttrBound = append(l.AttrBound[:k], l.AttrBound[k+1:]...)
 		}
 	}
 }
@@ -190,14 +305,28 @@ func (l *tagNode) WriteIn(b io.Writer) {
 		// emitting duplicate HTML attributes. Each entry carries its value and
 		// mode: static quoted literals stay opaque ("lit" escaped or "raw" for
 		// !=), dynamic != values keep html/template's trusted-HTML attribute
-		// handling ("unesc"), and ordinary dynamic values use the dynamic path.
+		// handling ("unesc"), bound interpolated values keep per-segment
+		// literal/escaped/trusted rendering ("interp"), and ordinary dynamic
+		// values use the dynamic path.
 		fmt.Fprint(attr, tag__arg_bgn)
 		var baseArgs []string
 		for k, name := range l.AttrName {
 			code := l.AttrCode[k]
 			expr := ""
 			mode := "dynamic"
-			if isQuoteQuoted(code) {
+			if bound := l.attrBound(k); bound != nil {
+				if l.AttrUesc[k] {
+					// An explicit != marks the whole merged value trusted.
+					expr = bound.printExpr()
+					mode = "unesc"
+				} else {
+					// Bound interpolated attributes keep per-segment escaping
+					// through spreadAttrs so literal, escaped and trusted
+					// segments match the non-spread attribute context.
+					expr = bound.segmentsExpr()
+					mode = "interp"
+				}
+			} else if isQuoteQuoted(code) {
 				if val, ok := attrLiteral(code); ok {
 					expr = strconv.Quote(val)
 					if l.AttrUesc[k] {
@@ -238,6 +367,38 @@ func (l *tagNode) WriteIn(b io.Writer) {
 	} else if len(l.AttrName) > 0 {
 		fmt.Fprint(attr, tag__arg_bgn)
 		for k, name := range l.AttrName {
+			if bound := l.attrBound(k); bound != nil {
+				if l.tr.isXML() {
+					expr := bound.combinedExpr()
+					fmt.Fprintf(attr, "{{ xmlAttr %s (%s) }}", strconv.Quote(name), expr)
+					continue
+				}
+				if l.AttrUesc[k] {
+					// An explicit != marks the whole merged interpolated value
+					// trusted, like a merged != attribute.
+					fmt.Fprintf(attr, tag__arg_une, name, bound.printExpr())
+					continue
+				}
+				// Interpolated attribute: literal segments are escaped like a
+				// static attribute literal, escaped #{...} segments are direct
+				// html/template actions (context-escaped in attribute context),
+				// and trusted !{...} segments go through safeHTML so
+				// html/template still restricts them in attribute context.
+				fmt.Fprintf(attr, ` %s="`, name)
+				for _, seg := range bound.parts {
+					if !seg.dynamic {
+						fmt.Fprint(attr, html.EscapeString(seg.lit))
+						continue
+					}
+					if seg.trusted {
+						fmt.Fprintf(attr, code__unescaped, seg.expr)
+					} else {
+						fmt.Fprintf(attr, code__buffered, seg.expr)
+					}
+				}
+				fmt.Fprint(attr, `"`)
+				continue
+			}
 			// A quoted value is a client-side string, not an expression, so a
 			// single- or double-quoted one is emitted as an attribute literal.
 			if isQuoteQuoted(l.AttrCode[k]) {
@@ -302,6 +463,20 @@ func (l *tagNode) CopyTag() *tagNode {
 	n.AttrFrags = make([][]string, len(l.AttrFrags))
 	for i := range l.AttrFrags {
 		n.AttrFrags[i] = append([]string(nil), l.AttrFrags[i]...)
+	}
+	n.AttrFragPos = make([][]pos, len(l.AttrFragPos))
+	for i := range l.AttrFragPos {
+		n.AttrFragPos[i] = append([]pos(nil), l.AttrFragPos[i]...)
+	}
+	if len(l.AttrBound) > 0 {
+		n.AttrBound = make([]*attrValue, len(l.AttrBound))
+		for i, bound := range l.AttrBound {
+			if bound == nil {
+				continue
+			}
+			cp := &attrValue{parts: append([]attrSegment(nil), bound.parts...)}
+			n.AttrBound[i] = cp
+		}
 	}
 	n.Spreads = append([]attrSpread(nil), l.Spreads...)
 	for _, elem := range l.Nodes {
@@ -731,6 +906,12 @@ func (l *mixinNode) appendToBlock(n node) {
 func (l *mixinNode) attr(a, b string, c bool) {
 	l.AttrName = append(l.AttrName, a)
 	l.AttrCode = append(l.AttrCode, b)
+}
+
+// attrPos ignores the source position: mixin arguments are expressions or
+// literal arguments, not tag attribute-value interpolation.
+func (l *mixinNode) attrPos(a, b string, c bool, _ pos) {
+	l.attr(a, b, c)
 }
 
 func (l *mixinNode) tree() *tree {

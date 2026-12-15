@@ -45,20 +45,20 @@ No fork compiler task is currently gated by a proposed decision.
 - **Accepted decisions lacking task coverage:** decision-13's runtime
   generated-template error mapping is not covered by TASK-7's current ACs.
   Grooming should add an AC/task or scope the decision down. decision-14 is
-  covered by TASK-4: `safeHTML` is in `RuntimeFuncMap`, `!{}`/`!=` are tested
-  in text, attribute, and script contexts, and attribute-value interpolation is
-  a TASK-19 diagnostic.
+  covered by TASK-4 and TASK-19: `safeHTML` is in `RuntimeFuncMap`, `!{}`/`!=`
+  are tested in text, attribute, and script contexts, and attribute-value
+  interpolation supports escaped `#{}` and attribute-context-restricted `!{}`.
 - **One expression language:** decision-18 supersedes decision-2 and
   decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
   `Preprocess`, `New` and `Compile` always translate the documented Go
   expression subset, and fixtures/docs use that one syntax.
-- **Deferred Pug gaps:** m-6 TASK-19 and TASK-20 remain deliberately deferred
-  constructs. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks),
-  TASK-14 (rest mixin parameters), TASK-15 (attribute spread), TASK-16
-  (server-side filter registry and `:markdown`), TASK-17 (explicit XML
-  output mode and `doctype xml`) and TASK-18 (escaped interpolation) shipped;
-  their matrix rows are
-  `yes`/`restricted` with execution evidence. TASK-16 narrows decision-17's v1
+- **Deferred Pug gaps:** m-6 TASK-20 remains deliberately deferred. TASK-11
+  (`case`/`when`/`default`), TASK-12 (mixin blocks), TASK-14 (rest mixin
+  parameters), TASK-15 (attribute spread), TASK-16 (server-side filter
+  registry and `:markdown`), TASK-17 (explicit XML output mode and `doctype
+  xml`), TASK-18 (escaped interpolation) and TASK-19 (attribute-value
+  interpolation) shipped; their matrix rows are `yes`/`restricted` with
+  execution evidence. TASK-16 narrows decision-17's v1
   filter restriction for `:markdown`, while unknown filters and `:go` remain
   rejected/diagnosed. TASK-4 owns the v1 matrix and decision-14 coverage; the
   matrix is machine-checked by `jade_matrix_test.go`, and every

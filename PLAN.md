@@ -306,7 +306,10 @@ pattern.
   script/style context html/template still JS/CSS-escapes the value, and in an
   attribute value it still applies attribute-context escaping. A quoted
   attribute literal with `!=` is static author text and is emitted as written;
-  only dynamic attribute expressions are marked.
+  only dynamic attribute expressions are marked. Quoted attribute values also
+  support server-side interpolation: `#{...}` emits a context-escaped action,
+  `!{...}` marks only that fragment trusted under html/template's attribute
+  context, and literal text stays author-written/opaque outside the sigils.
 
 ### 4.4 v1 support matrix
 
@@ -329,9 +332,9 @@ Lua L2/L3 work) that will add it.
 | plain text and piped text | yes | |
 | interpolation `#{expr}` | yes | escaped by html/template |
 | tag interpolation `#[tag]` | yes | inline tags inside text blocks |
-| escaped interpolation `\#{expr}` | yes | literal text without evaluation in text and quoted attribute values; `\#{...}` and `\!{...}` drop the escape backslash and render the interpolation text; malformed/unterminated escapes are source-located diagnostics; unescaped attribute-value interpolation remains deferred to its matrix row |
-| attribute-value interpolation | deferred | m-6 TASK-19; source-located diagnostic |
-| unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`, attribute-value interpolation deferred |
+| escaped interpolation `\#{expr}` | yes | literal text without evaluation in text and quoted attribute values; `\#{...}` and `\!{...}` drop the escape backslash and render the interpolation text; malformed/unterminated escapes are source-located diagnostics |
+| attribute-value interpolation | yes | server-side Go expressions inside quoted attribute values (`a(href="/items/#{item.id}")`, class/data attributes); `#{...}` segments are escaped by html/template in attribute context, `!{...}` segments use `safeHTML` but stay restricted to html/template attribute-context escaping (tags stripped/normalized; URL/CSS/JS filters still apply, so an unsafe URL becomes `#ZgotmplZ`); literal segments are HTML-escaped and `\#{...}` stays literal; ordinary quoted HTMX/Alpine/Tailwind values without sigils stay opaque (decision-15); unclosed, empty or malformed interpolation is a source-located diagnostic; XML output XML-escapes interpolated attribute values via `xmlAttr`; evidence: `testdata/matrix/attr-interpolation.pug` |
+| unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`; in quoted attribute values `!{...}` is trusted but html/template still applies attribute-context escaping |
 | buffered code `= expr` | yes | Go expression; escaped by html/template |
 | unescaped buffered `!= expr` | restricted | `safeHTML` (decision-14); raw in text, attribute context still escaped |
 | unbuffered code `- ...` | deferred | m-7 TASK-13 (Lua L2/L3); v1 source-located diagnostic |

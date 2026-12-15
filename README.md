@@ -32,6 +32,9 @@ Pug-shaped source  ->  html/template source  ->  HTML
 - Attribute spread: `&attributes(map)` emits map entries as attributes, merges
   `class` with spaces, resolves `id`/duplicate conflicts last-write-wins, and
   escapes values with boolean and non-map diagnostics.
+- Attribute-value interpolation: quoted attributes support `#{expr}` escaped
+  and `!{expr}` trusted server-side interpolation with attribute-context
+  escaping, while ordinary HTMX/Alpine/Tailwind quoted values stay opaque.
 - An explicit trusted-output escape hatch: `!{}` and `!=` call `safeHTML`
   (decision-14), while `#{}` and `=` stay contextually escaped.
 - Server-side filters: registered Go filters run at compile time; `:markdown`
@@ -213,10 +216,13 @@ attribute-context escaper, so a dynamic unescaped attribute cannot inject live
 markup. A quoted attribute *literal* with `!=` is author-written static text
 and is emitted as written, because there is no dynamic value to mark. Repeated
 attributes merge with a space, and an explicit `!=` fragment marks the merged
-value trusted. Attribute-value interpolation itself (a quoted value containing `#{...}` or
-`!{...}`) is deferred to m-6 TASK-19 and is a source-located diagnostic; a
-backtick value keeps `#{}`/`!{}` literal when those characters are intended.
-A backslash escapes interpolation in text and quoted attribute values:
+value trusted. Quoted attribute values also support server-side interpolation:
+`#{expr}` stays contextually escaped in the attribute, `!{expr}` uses
+`safeHTML` but remains restricted by html/template's attribute-context escaper,
+and ordinary quoted client values without a sigil stay opaque (decision-15).
+Unclosed, empty or malformed attribute interpolation is a source-located
+diagnostic; a backtick value keeps `#{}`/`!{}` literal when those characters are
+intended. A backslash escapes interpolation in text and quoted attribute values:
 `\#{expr}` and `\!{expr}` drop the backslash and render the literal
 interpolation text without evaluating it; an unterminated escape is a
 source-located diagnostic.

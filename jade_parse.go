@@ -214,6 +214,7 @@ Loop:
 
 type pAttr interface {
 	attr(string, string, bool)
+	attrPos(string, string, bool, pos)
 }
 
 func (t *tree) parseAttributes(tag pAttr, qw string) {
@@ -225,30 +226,31 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 		// with the flag that belonged to its own '=' or '!=' token, so mixing
 		// `=` and `!=` attributes (in either order) cannot mislabel a
 		// neighbouring attribute.
-		unesc bool
-		stack = make([]string, 0, 4)
+		unesc    bool
+		stack    = make([]string, 0, 4)
+		stackPos = make([]pos, 0, 4)
 	)
+	flush := func(name, value string, p pos) {
+		tag.attrPos(name, value, unesc, p)
+	}
 	for {
 		switch token := t.next(); token.typ {
 		case itemAttrSpace:
 			// skip
 		case itemAttr:
-			// Unescaped interpolation inside a quoted attribute value is
-			// deferred to TASK-19. Backslash-escaped interpolation is literal
-			// text and is validated as a well-formed escape. Mixin arguments
-			// (qw == "") keep their previous literal handling; TASK-19 covers
-			// attributes, not mixin arguments.
+			// Backslash-escaped interpolation is literal text and is validated
+			// as a well-formed escape. Unescaped interpolation is parsed and
+			// bound by the binding pass once the complete attribute value (and
+			// its source position) is known; mixin arguments (qw == "") keep
+			// their literal handling.
 			if isQuoteQuoted(token.val) {
 				if _, ok := attrLiteral(token.val); ok {
-					sigil, found, badOffset, badSigil, malformed := scanAttrInterpolation(token.val)
+					_, _, badOffset, badSigil, malformed := scanAttrInterpolation(token.val)
 					if malformed {
 						bad := token
 						bad.pos = token.pos + pos(badOffset)
 						bad.val = token.val[badOffset:]
 						t.errorfAt(bad, "unterminated escaped interpolation (\\%c{...}): expected '}'", rune(badSigil))
-					}
-					if qw != "" && found {
-						t.errorfAt(token, "attribute-value interpolation (%s{...}) is not supported yet; pass the completed value from the data or use a template expression (deferred to m-6 TASK-19)", string(sigil))
 					}
 				}
 			}
@@ -256,7 +258,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			case aname == "":
 				aname = token.val
 			case aname != "" && !equal:
-				tag.attr(aname, qw+aname+qw, unesc)
+				flush(aname, qw+aname+qw, token.pos)
 				aname = token.val
 				unesc = false
 			case aname != "" && equal:
@@ -269,15 +271,17 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				// is never split.
 				if len(stack) == 1 && isBareAttrName(token.val) {
 					if _, prevLiteral := attrLiteral(stack[0]); prevLiteral {
-						tag.attr(aname, stack[0], unesc)
+						flush(aname, stack[0], stackPos[0])
 						aname = token.val
 						stack = stack[:0]
+						stackPos = stackPos[:0]
 						equal = false
 						unesc = false
 						continue
 					}
 				}
 				stack = append(stack, token.val)
+				stackPos = append(stackPos, token.pos)
 			}
 		case itemAttrEqual, itemAttrEqualUn:
 			newUnesc := token.typ == itemAttrEqualUn
@@ -286,13 +290,15 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			case len_stack == 0 && aname != "":
 				// skip
 			case len_stack > 1 && aname != "":
-				tag.attr(aname, strings.Join(stack[:len(stack)-1], " "), unesc)
+				flush(aname, strings.Join(stack[:len_stack-1], " "), stackPos[0])
 
-				aname = stack[len(stack)-1]
+				aname = stack[len_stack-1]
 				stack = stack[:0]
+				stackPos = stackPos[:0]
 			case len_stack == 1 && aname == "":
 				aname = stack[0]
 				stack = stack[:0]
+				stackPos = stackPos[:0]
 			default:
 				t.errorfAt(token, "unexpected '=' in attribute list")
 			}
@@ -301,24 +307,29 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			equal = false
 			switch len_stack := len(stack); {
 			case len_stack > 0 && aname != "":
-				tag.attr(aname, strings.Join(stack, " "), unesc)
+				flush(aname, strings.Join(stack, " "), stackPos[0])
 				aname = ""
 				stack = stack[:0]
+				stackPos = stackPos[:0]
 			case len_stack == 0 && aname != "":
-				tag.attr(aname, qw+aname+qw, unesc)
+				flush(aname, qw+aname+qw, token.pos)
 				aname = ""
 			}
 			unesc = false
 		case itemAttrEnd:
 			switch len_stack := len(stack); {
 			case len_stack > 0 && aname != "":
-				tag.attr(aname, strings.Join(stack, " "), unesc)
+				flush(aname, strings.Join(stack, " "), stackPos[0])
 			case len_stack > 0 && aname == "":
-				for _, a := range stack {
-					tag.attr(a, a, unesc)
+				for i, a := range stack {
+					p := pos(0)
+					if i < len(stackPos) {
+						p = stackPos[i]
+					}
+					tag.attrPos(a, a, unesc, p)
 				}
 			case len_stack == 0 && aname != "":
-				tag.attr(aname, qw+aname+qw, unesc)
+				flush(aname, qw+aname+qw, token.pos)
 			}
 			return
 		case itemError:

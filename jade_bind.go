@@ -144,11 +144,27 @@ func (b *binder) node(n node, s *scope) {
 		b.nodes(v.Nodes, s)
 	case *tagNode:
 		for i, code := range v.AttrCode {
+			var fragPos []pos
+			if i < len(v.AttrFragPos) {
+				fragPos = v.AttrFragPos[i]
+			}
 			if i < len(v.AttrFrags) && len(v.AttrFrags[i]) > 1 {
+				if val, ok := b.bindMergedInterp(v.tr, v.AttrFrags[i], fragPos, s, v.pos); ok {
+					v.setAttrBound(i, val)
+					continue
+				}
 				v.AttrCode[i] = b.mergedAttr(v.tr, v.AttrFrags[i], s, v.pos)
 				continue
 			}
-			v.AttrCode[i] = b.attrExpr(v.tr, code, s, v.pos)
+			p := v.pos
+			if len(fragPos) > 0 {
+				p = fragPos[0]
+			}
+			if val, ok := b.bindInterpAttr(v.tr, code, s, p); ok {
+				v.setAttrBound(i, val)
+				continue
+			}
+			v.AttrCode[i] = b.attrExpr(v.tr, code, s, p)
 		}
 		for i := range v.Spreads {
 			expr := strings.TrimSpace(v.Spreads[i].Expr)
@@ -301,6 +317,108 @@ func (b *binder) expr(owner *tree, src string, s *scope, p pos) string {
 		owner.fail(p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
 	}
 	return out
+}
+
+// bindInterpAttr parses one complete quoted attribute literal for unescaped
+// #{...}/!{...} interpolation and translates its expression segments in the
+// active scope. It returns ok=false when the value has no interpolation (or is
+// not a complete quoted literal), so ordinary quoted client values stay opaque.
+func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p pos) (*attrValue, bool) {
+	if !isQuoteQuoted(src) {
+		return nil, false
+	}
+	if _, ok := attrLiteral(src); !ok {
+		return nil, false
+	}
+	return b.parseAttrInterp(owner, src, s, p)
+}
+
+// parseAttrInterp parses and translates the interpolation segments of one
+// quoted attribute value token whose source starts at p.
+func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p pos) (*attrValue, bool) {
+	parts, hasInterp, ierr := parseQuotedAttrInterpolation(src)
+	if ierr != nil {
+		owner.fail(p+pos(ierr.offset), "%s", ierr.msg)
+	}
+	if !hasInterp {
+		return nil, false
+	}
+	val := &attrValue{}
+	for _, part := range parts {
+		if !part.dynamic {
+			if part.lit != "" {
+				val.parts = append(val.parts, attrSegment{lit: part.lit})
+			}
+			continue
+		}
+		out, err := translateExpression(part.expr, s)
+		if err != nil {
+			owner.fail(p+pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
+		}
+		val.parts = append(val.parts, attrSegment{
+			expr:    out,
+			dynamic: true,
+			trusted: part.trusted,
+		})
+	}
+	return val, true
+}
+
+// bindMergedInterp binds a repeated/merged attribute when any fragment
+// contains interpolation. Fragments that are ordinary literals or expressions
+// are converted into literal/dynamic segments and joined with the same single
+// space merge rule as mergedAttr. When no fragment interpolates, it returns
+// ok=false so the existing mergedAttr path (and its emitted shape) is kept.
+func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []pos, s *scope, p pos) (*attrValue, bool) {
+	parsed := make([]*attrValue, len(frags))
+	anyInterp := false
+	for i, raw := range frags {
+		part := strings.TrimSpace(raw)
+		if part == "" {
+			owner.fail(p, "attribute merge: empty expression fragment")
+		}
+		if !isQuoteQuoted(part) {
+			continue
+		}
+		if _, ok := attrLiteral(part); !ok {
+			continue
+		}
+		pp := p
+		if i < len(positions) {
+			pp = positions[i]
+		}
+		val, ok := b.parseAttrInterp(owner, part, s, pp)
+		if ok {
+			parsed[i] = val
+			anyInterp = true
+		}
+	}
+	if !anyInterp {
+		return nil, false
+	}
+	val := &attrValue{}
+	for i, raw := range frags {
+		part := strings.TrimSpace(raw)
+		if i > 0 {
+			val.parts = append(val.parts, attrSegment{lit: " "})
+		}
+		if parsed[i] != nil {
+			val.parts = append(val.parts, parsed[i].parts...)
+			continue
+		}
+		if lit, ok := attrLiteral(part); ok {
+			if lit != "" {
+				val.parts = append(val.parts, attrSegment{lit: lit})
+			}
+			continue
+		}
+		out, err := translateExpression(part, s)
+		if err != nil {
+			owner.fail(p, "unsupported expression %q: %v", part, err)
+		}
+		val.parts = append(val.parts, attrSegment{expr: out, dynamic: true})
+	}
+	return val, true
 }
 
 // attrExpr translates one tag attribute value. Quoted values are Pug attribute

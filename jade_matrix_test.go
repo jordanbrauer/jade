@@ -2,7 +2,6 @@ package jade_test
 
 import (
 	"bytes"
-	"errors"
 	"html/template"
 	"os"
 	"path/filepath"
@@ -79,6 +78,16 @@ func matrixData() map[string]any {
 		"Script":    template.JS(`[{"name":"Ada"}]`),
 		"URL":       "/u?a=1&b=2",
 		"Title":     "Prepend",
+		"Item":      map[string]any{"ID": "42", "Name": "widget"},
+		"Query":     "x=1&y=2",
+		"AttrClass": "chip-active",
+		"AttrData":  "data value",
+		"UnsafeURL": "javascript:alert(1)",
+		"Injection": `"><script>window.pwned = 1</script>`,
+		"AttrItems": []map[string]any{
+			{"ID": "one", "Name": "first"},
+			{"ID": "two", "Name": "second"},
+		},
 		"Attrs": map[string]any{
 			"data-role": "card",
 			"title":     `Tom & "Jerry" <b>`,
@@ -252,6 +261,45 @@ var supportMatrixEvidence = []matrixEvidence{
 			`Literal script: #{window.pwned = 1}`,
 			`data-hash="#{Markup}"`,
 			`data-special="#{A &amp; B &lt; C}"`,
+		},
+		notEmitted: []string{"<script", "javascript:", "function", "=>"},
+	},
+	{
+		// Server-side attribute-value interpolation in quoted values: URL,
+		// class and data attributes compile to html/template actions in
+		// attribute context, escaped #{...} stays context-escaped, trusted
+		// !{...} goes through safeHTML but stays attribute-restricted, escaped
+		// interpolation stays literal, loop variables resolve, and unsafe URLs
+		// are defanged. No JavaScript is emitted or executed.
+		feature: featureAttrInterpolation,
+		fixture: "matrix/attr-interpolation.pug",
+		data:    matrixData(),
+		want: []string{
+			`<a id="attr-url" href="/items/42?q=x%3d1%26y%3d2">link</a>`,
+			`<div id="attr-class" class="chip chip-active">class merge</div>`,
+			`<div id="attr-data" data-id="item-42" data-label="value data value">data</div>`,
+			`<p id="attr-escaped" title="Title: &lt;b&gt;hi&lt;/b&gt;">escaped</p>`,
+			`<p id="attr-trusted" title="Title: hi">trusted</p>`,
+			`<p id="attr-escaped-markup" data-markup="value: &lt;b&gt;hi&lt;/b&gt;">escaped data</p>`,
+			`<p id="attr-trusted-markup" data-markup="value: hi">trusted data</p>`,
+			`<p id="attr-literal" data-literal="#{Markup}">literal</p>`,
+			`<p id="attr-escaped-mixed" data-mixed="#{Literal} 42">literal mixed</p>`,
+			`<a id="attr-unsafe" href="#ZgotmplZ">unsafe</a>`,
+			`<a id="attr-trusted-unsafe" href="#ZgotmplZ">trusted unsafe</a>`,
+			`<div id="attr-injection" data-injection="prefix &#34;&gt;&lt;script&gt;window.pwned = 1&lt;/script&gt;">injection</div>`,
+			`<div id="attr-spread" data-id="id-42"></div>`,
+			`<li><a href="/items/one" data-name="first">first</a></li><li><a href="/items/two" data-name="second">second</a></li>`,
+		},
+		wantEmitted: []string{
+			`href="/items/{{ .Item.ID }}?q={{ .Query }}"`,
+			`class="chip {{ .AttrClass }}"`,
+			`data-id="item-{{ .Item.ID }}"`,
+			`title="Title: {{ .Markup }}"`,
+			`title="Title: {{ safeHTML (.Markup) }}"`,
+			`data-literal="#{Markup}"`,
+			`data-mixed="#{Literal} {{ .Item.ID }}"`,
+			`href="{{ .UnsafeURL }}"`,
+			`href="{{ safeHTML (.UnsafeURL) }}"`,
 		},
 		notEmitted: []string{"<script", "javascript:", "function", "=>"},
 	},
@@ -559,9 +607,9 @@ func TestMixedUnescapedAttributeFlags(t *testing.T) {
 	}
 }
 
-// TestMixinArgumentInterpolationStaysLiteral pins the scope of the TASK-19
-// diagnostic: it covers quoted attribute values, not mixin arguments. A mixin
-// argument keeps its previous literal handling instead of being mislabelled as
+// TestMixinArgumentInterpolationStaysLiteral pins the scope of attribute-value
+// interpolation: it covers quoted attribute values, not mixin arguments. A
+// mixin argument keeps its previous literal handling instead of being parsed as
 // attribute-value interpolation.
 func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
 	source := "mixin badge(label)\n  span= label\n+badge(\"a #{X} b\")\n"
@@ -582,44 +630,6 @@ func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
 	}
 	if want := "<span>a #{X} b</span>"; !strings.Contains(out.String(), want) {
 		t.Fatalf("rendered HTML = %q, want it to contain %q", out.String(), want)
-	}
-}
-
-// TestAttributeInterpolationDiagnostic pins the deferred TASK-19 diagnostic for
-// both interpolation sigils inside a quoted attribute value, including its
-// source location.
-func TestAttributeInterpolationDiagnostic(t *testing.T) {
-	cases := []struct {
-		name   string
-		source string
-	}{{
-		name:   "escaped",
-		source: "a(href=\"#{URL}\") link\n",
-	}, {
-		name:   "unescaped",
-		source: "a(href!=\"!{URL}\") link\n",
-	}, {
-		name:   "escaped-then-unescaped",
-		source: "a(title=\"\\#{Literal} #{URL}\") link\n",
-	}}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			emitted, err := jade.Parse("views/page.pug", []byte(tc.source))
-			if err == nil {
-				t.Fatalf("expected a diagnostic, got emitted:\n%s", emitted)
-			}
-			var diag *jade.Error
-			if !errors.As(err, &diag) {
-				t.Fatalf("error is not a *jade.Error: %T %v", err, err)
-			}
-			if diag.Name != "views/page.pug" || diag.Line != 1 || diag.Col < 1 {
-				t.Errorf("diagnostic location = %s:%d:%d, want views/page.pug:1:<col>", diag.Name, diag.Line, diag.Col)
-			}
-			if !strings.Contains(diag.Msg, "attribute-value interpolation") || !strings.Contains(diag.Msg, "TASK-19") {
-				t.Errorf("diagnostic message %q does not name the deferred feature and its m-6 task", diag.Msg)
-			}
-		})
 	}
 }
 

@@ -1,0 +1,23 @@
+//- Executable evidence for the PLAN.md §4.4 attribute-value interpolation row.
+//- Quoted attribute values interpolate server-side Go expressions with the
+//- #{...} escaped sigil and !{...} trusted sigil. URL, class and data
+//- attributes are attribute-context escaped; ordinary quoted values stay
+//- opaque; escaped interpolation stays literal; malformed interpolation is a
+//- source-located diagnostic. No JavaScript is emitted or executed.
+a#attr-url(href="/items/#{Item.ID}?q=#{Query}") link
+div#attr-class.chip(class="#{AttrClass}") class merge
+div#attr-data(data-id="item-#{Item.ID}" data-label="value #{AttrData}") data
+p#attr-escaped(title="Title: #{Markup}") escaped
+p#attr-trusted(title="Title: !{Markup}") trusted
+p#attr-escaped-markup(data-markup="value: #{Markup}") escaped data
+p#attr-trusted-markup(data-markup="value: !{Markup}") trusted data
+p#attr-literal(data-literal="\#{Markup}") literal
+p#attr-escaped-mixed(data-mixed="\#{Literal} #{Item.ID}") literal mixed
+a#attr-unsafe(href="#{UnsafeURL}") unsafe
+a#attr-trusted-unsafe(href="!{UnsafeURL}") trusted unsafe
+div#attr-injection(data-injection="prefix #{Injection}") injection
+div#attr-spread(data-id="id-#{Item.ID}")&attributes(EmptyAttrs)
+ul#attr-loop
+  each item in AttrItems
+    li
+      a(href="/items/#{item.ID}" data-name="#{item.Name}")= item.Name

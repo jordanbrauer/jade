@@ -198,10 +198,10 @@ Attributes. `xmlText` and `xmlAttr` provide the XML escaping documented under
 
 ### Attributes
 
-A single- or double-quoted attribute value is a Pug attribute literal and is
-never parsed or translated, so HTMX, Alpine and Tailwind values keep their
-quotes, braces, brackets, colons, regexps and Windows paths verbatim
-(decision-15):
+A single- or double-quoted attribute value without an unescaped interpolation
+sigil is a Pug attribute literal and is never parsed or translated, so HTMX,
+Alpine and Tailwind values keep their quotes, braces, brackets, colons,
+regexps and Windows paths verbatim (decision-15):
 
 ```pug
 a(href="C:\Users\jorb" @click="re = /\d+/g" :class="open ? 'a' : 'b'") link
@@ -212,6 +212,51 @@ emission. Each merged fragment is translated: an all-literal merge stays one
 literal (`div.foo.bar` -> `class="foo bar"`), while an expression fragment is
 joined with the `print` built-in (`div.foo(class=Base)` ->
 `class="{{ print (print "foo" " " .Base) }}"`).
+
+#### Attribute-value interpolation
+
+A quoted attribute value may contain server-side interpolation using the same
+single Go expression language:
+
+```pug
+a(href="/items/#{item.id}" class="chip #{State}" data-id="item-#{item.id}") link
+```
+
+- `#{expr}` is the escaped form. Literal segments are HTML-escaped like a
+  static attribute literal; each `#{expr}` segment is emitted as an
+  `html/template` action inside the attribute, so html/template applies its
+  attribute-context escaping: URL-bearing attributes are URL-filtered and
+  normalized (an unsafe `javascript:` URL becomes `#ZgotmplZ`), `on*` handlers
+  are JS-context-escaped, `style`/`srcset` use their filters, and plain
+  attributes are entity-escaped. Because the segment is a direct action,
+  html/template also honours typed values such as `template.JS` or
+  `template.URL` in the attribute context.
+- `!{expr}` is the explicit trusted form, emitted at that segment through
+  `safeHTML`. It does not bypass html/template's attribute-context escaper:
+  markup tags are stripped and values normalized, URL/CSS/JS filters still
+  apply (an unsafe URL still becomes `#ZgotmplZ`), and a dynamic value cannot
+  inject live markup. In XML output mode, interpolated attribute values go
+  through `xmlAttr` and are always XML-escaped, including `!{}` values, so the
+  document stays well-formed.
+- Literal text around the sigils keeps decision-15 opacity (quotes, braces,
+  brackets, colons and backslashes are not parsed as expressions); delimiter
+  quotes decode as usual and a backslash-escaped `\#{...}`/`\!{...}` stays
+  literal with the backslash dropped. A backtick value keeps `#{...}`/`!{...}`
+  literal. Ordinary quoted values with no unescaped sigil take the unchanged
+  opaque literal path.
+- An unclosed interpolation, an empty `#{}`/`!{}`, an unterminated escaped
+  interpolation, or an expression outside the documented Go subset is a
+  source-located `*jade.Error` diagnostic with no emitted source.
+  Interpolation applies to quoted attribute values only; mixin arguments keep
+  their previous literal handling.
+- An explicit `!=` on an interpolated attribute marks the merged value trusted,
+  like any other `!=` attribute, and still goes through html/template's
+  attribute-context escaper. With `&attributes(...)`, interpolated base
+  attributes are rendered through `spreadAttrs` per segment: literal segments
+  are HTML-escaped, `#{...}` segments use the attribute's context
+  filtering/escaping, and `!{}` segments use trusted-attribute
+  normalization/filtering, so a trusted segment does not relax escaping for
+  its siblings. An explicit `!=` still marks the whole merged value trusted.
 
 #### Attribute spread (`&attributes(...)`)
 
@@ -523,16 +568,17 @@ escaping; the unescaped forms are an explicit escape hatch:
   author-written static text and is emitted as written. Repeated attributes
   merge with a space, and an explicit `!=` fragment marks the merged value
   trusted. The compiler never evaluates client JavaScript.
-- A quoted attribute value containing `#{...}` or `!{...}` is attribute-value
-  interpolation, which is deferred to m-6 TASK-19 and is a source-located
-  diagnostic. Other quoted values remain opaque client-side text; a backtick
-  value keeps `#{...}`/`!{...}` literal when those characters are intended.
-  Backslash-escaped interpolation (`\#{...}` or `\!{...}`) is literal in both
-  text and quoted attribute values: the backslash is dropped and the
-  interpolation text renders without being evaluated or treated as deferred
-  attribute interpolation. An unterminated escaped interpolation is a
-  source-located diagnostic; literal characters are still escaped normally in
-  attribute and XML contexts.
+- A quoted attribute value containing `#{...}` or `!{...}` uses attribute-value
+  interpolation (see [Attributes](#attributes)): `#{...}` segments stay
+  contextually escaped and `!{...}` segments use `safeHTML` while remaining
+  subject to html/template's attribute-context escaper. Other quoted values
+  remain opaque client-side text; a backtick value keeps `#{...}`/`!{...}`
+  literal when those characters are intended. Backslash-escaped interpolation
+  (`\#{...}` or `\!{...}`) is literal in both text and quoted attribute
+  values: the backslash is dropped and the interpolation text renders without
+  being evaluated. An unterminated escaped interpolation is a source-located
+  diagnostic; literal characters are still escaped normally in attribute and
+  XML contexts.
 - `safeHTML` is part of `RuntimeFuncMap`; a consumer that renders source using
   `!{}` or `!=` must merge it.
 
@@ -619,16 +665,16 @@ The compiler passes them through and never evaluates client JavaScript:
   JavaScript. A quoted value cannot end in a lone backslash: it escapes the
   closing quote and is reported as an unterminated attribute list;
 - HTML entity encoding is the only transformation of a single- or
-  double-quoted value, so the browser decodes the exact value the template
-  author wrote. The `!=` form is emitted without it;
+  double-quoted value without interpolation, so the browser decodes the exact
+  value the template author wrote. The `!=` form is emitted without it;
 - such a value is emitted as attribute text, not converted into a
   `{{ print ... }}` action, so client expressions are never parsed, translated,
   or evaluated by the compiler. The emitted text is template source: a value
   that literally contains `{{ ... }}` is a template action;
-- a quoted value containing `#{...}` or `!{...}` is attribute-value
-  interpolation, deferred to m-6 TASK-19 and diagnosed; a backslash-escaped
-  `\#{...}`/`\!{...}` is literal value text (the escape backslash is
-  dropped), not deferred interpolation;
+- a quoted value containing `#{...}` or `!{...}` is explicit server-side
+  attribute-value interpolation (see [Attributes](#attributes)), not client
+  syntax; a backslash-escaped `\#{...}`/`\!{...}` is literal value text (the
+  escape backslash is dropped);
 - `testdata/frontend/interop.pug` is the executable fixture.
   `jade_frontend_test.go` compiles it, parses the emitted source, renders it,
   and asserts every attribute name and decoded value.
@@ -768,6 +814,9 @@ compile-time/runtime diagnostics; `jade_filter_test.go` covers the built-in
 unknown-filter and filter-error diagnostics, the retired `:go` filter, and the
 no-JavaScript/no-template-reevaluation boundary. `jade_xml_test.go` covers XML
 output mode, `encoding/xml` validation, escaping, composition and diagnostics.
+`jade_attr_interpolation_test.go` covers attribute-value interpolation escaping
+boundaries, scope/delimiter cases, XML, spread composition, diagnostics and the
+no-JavaScript boundary.
 See `README.md` for the fixture command.
 
 ## Consumer responsibilities

@@ -86,8 +86,10 @@ func RuntimeFuncMap() template.FuncMap {
 // template.HTMLAttr so the emitter can place the result in tag context.
 // baseAttrs is a flat slice of (name, value, mode) triples built by the emitter
 // with the `list` helper, where mode is "dynamic", "lit" (escaped static
-// literal), "raw" (static != literal) or "unesc" (dynamic != value treated as
-// trusted HTML in attribute context). Tag class values come first and spread
+// literal), "raw" (static != literal), "unesc" (dynamic != value treated as
+// trusted HTML in attribute context) or "interp" (bound interpolated value
+// supplied as per-segment literal/escaped/trusted descriptors). Tag class
+// values come first and spread
 // class values follow in spread order, joined with spaces; a spread id
 // overrides the tag's id and a later spread id overrides an earlier one
 // (nil/false removes it); other attributes are last-write-wins, as in Pug, so
@@ -224,7 +226,14 @@ func spreadAttrs(baseAttrs []any, maps ...any) (template.HTMLAttr, error) {
 			attr = " " + key + `="` + html.EscapeString(fmt.Sprint(entry.val)) + `"`
 			ok = true
 		case "unesc":
-			attr = " " + key + `="` + unescapedSpreadText(entry.val) + `"`
+			attr = " " + key + `="` + unescapedSpreadAttr(key, entry.val) + `"`
+			ok = true
+		case "interp":
+			rendered, err := renderInterpSegments(key, entry.val)
+			if err != nil {
+				return "", err
+			}
+			attr = " " + key + `="` + rendered + `"`
 			ok = true
 		default:
 			attr, ok, err = renderSpreadAttr(key, entry.val)
@@ -254,6 +263,13 @@ type spreadAttrValue struct {
 // source mode, keeping the merged class attribute byte-compatible with the
 // non-spread attribute paths.
 func renderClassFragments(v any, mode string) ([]string, bool, error) {
+	if mode == "interp" {
+		rendered, err := renderInterpSegments("class", v)
+		if err != nil {
+			return nil, false, err
+		}
+		return []string{rendered}, true, nil
+	}
 	frags, seen, err := classFragments(v)
 	if err != nil || !seen {
 		return nil, seen, err
@@ -266,7 +282,7 @@ func renderClassFragments(v any, mode string) ([]string, bool, error) {
 		case "lit":
 			out = append(out, html.EscapeString(frag))
 		case "unesc":
-			out = append(out, unescapedSpreadText(frag))
+			out = append(out, unescapedSpreadAttr("class", frag))
 		default:
 			out = append(out, escapeSpreadAttrHTML(frag))
 		}
@@ -281,15 +297,169 @@ func renderSpreadID(val any, mode string) (string, bool, error) {
 	case "lit":
 		return " id=\"" + html.EscapeString(fmt.Sprint(val)) + "\"", true, nil
 	case "unesc":
-		return " id=\"" + unescapedSpreadText(val) + "\"", true, nil
+		return " id=\"" + unescapedSpreadAttr("id", val) + "\"", true, nil
+	case "interp":
+		rendered, err := renderInterpSegments("id", val)
+		if err != nil {
+			return "", false, err
+		}
+		return " id=\"" + rendered + "\"", true, nil
 	default:
 		return renderSpreadAttr("id", val)
 	}
 }
 
-// unescapedSpreadText mirrors html/template's attribute-context handling of
-// trusted template.HTML: strip markup tags and use the normalizing attribute
-// replacement table (which leaves existing entities' ampersands alone).
+// renderInterpSegments renders a bound interpolated base attribute passed to
+// spreadAttrs in mode "interp". The value is a list of (kind, value) pairs:
+// "lit" literal text HTML-escaped as static attribute text, "esc" an escaped
+// #{...} segment escaped in the attribute's context, and "trust" a !{...}
+// segment normalized/filtered as trusted attribute text. Keeping segments
+// separate means a trusted segment cannot relax escaping for its siblings.
+func renderInterpSegments(key string, v any) (string, error) {
+	segs, ok := v.([]any)
+	if !ok {
+		return "", fmt.Errorf("attribute interpolation: malformed segment list")
+	}
+	kindAttr := spreadAttrKind(key)
+	urlQuery := false
+	var b strings.Builder
+	for _, raw := range segs {
+		seg, ok := raw.([]any)
+		if !ok || len(seg) != 2 {
+			return "", fmt.Errorf("attribute interpolation: malformed segment")
+		}
+		kind, ok := seg[0].(string)
+		if !ok {
+			return "", fmt.Errorf("attribute interpolation: malformed segment kind")
+		}
+		switch kind {
+		case "lit":
+			lit, ok := seg[1].(string)
+			if !ok {
+				return "", fmt.Errorf("attribute interpolation: malformed literal segment")
+			}
+			if kindAttr == "url" && !urlQuery {
+				for i := 0; i < len(lit); i++ {
+					if lit[i] == '?' || lit[i] == '#' {
+						urlQuery = true
+						break
+					}
+				}
+			}
+			b.WriteString(html.EscapeString(lit))
+		case "esc":
+			if kindAttr == "url" {
+				s := interpSegmentString(seg[1])
+				if urlQuery {
+					b.WriteString(escapeURLQuerySegment(s))
+					continue
+				}
+				// html/template honours template.URL by skipping the scheme
+				// filter, but still normalizes the URL; template.HTML is still
+				// scheme-filtered in a URL attribute.
+				if _, trusted := seg[1].(template.URL); !trusted {
+					if !isSafeSpreadURL(s) {
+						s = "#ZgotmplZ"
+					}
+				}
+				b.WriteString(escapeSpreadAttrHTML(normalizeSpreadURL(s)))
+				continue
+			}
+			if kindAttr == "plain" {
+				if _, trusted := seg[1].(template.HTML); trusted {
+					b.WriteString(unescapedSpreadAttr(key, seg[1]))
+					continue
+				}
+			}
+			b.WriteString(escapeSpreadValue(key, interpSegmentString(seg[1]), seg[1]))
+		case "trust":
+			if kindAttr == "url" {
+				s := interpSegmentString(seg[1])
+				if urlQuery {
+					b.WriteString(escapeURLQuerySegment(s))
+					continue
+				}
+				if !isSafeSpreadURL(s) {
+					s = "#ZgotmplZ"
+				}
+				b.WriteString(escapeSpreadAttrHTML(normalizeSpreadURL(s)))
+				continue
+			}
+			b.WriteString(unescapedSpreadAttr(key, seg[1]))
+		default:
+			return "", fmt.Errorf("attribute interpolation: unknown segment kind %q", kind)
+		}
+	}
+	return b.String(), nil
+}
+
+// interpSegmentString formats one dynamic interpolation segment the way
+// html/template renders an action value; nil renders as an empty attribute
+// segment rather than fmt's "<nil>".
+func interpSegmentString(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+// escapeURLQuerySegment mirrors html/template's URL query/fragment escaper for
+// an action after a literal '?' or '#': only unreserved characters survive and
+// all other bytes become lowercase percent escapes.
+func escapeURLQuerySegment(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
+			c == '-', c == '_', c == '.', c == '~':
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, "%%%02x", c)
+		}
+	}
+	return b.String()
+}
+
+// unescapedSpreadAttr mirrors html/template's attribute-context handling of a
+// trusted template.HTML value for the attribute's context: URL-bearing
+// attributes still apply scheme filtering and URL normalization (an unsafe
+// URL becomes #ZgotmplZ), on* handlers JSON/JS-escape the value so it stays a
+// string, style/srcset use their filters, and plain attributes strip markup
+// tags and normalize using html/template's attribute replacement table (which
+// leaves existing entities' ampersands alone).
+func unescapedSpreadAttr(key string, v any) string {
+	if v == nil {
+		return ""
+	}
+	s := fmt.Sprint(v)
+	switch spreadAttrKind(key) {
+	case "url":
+		if !isSafeSpreadURL(s) {
+			s = "#ZgotmplZ"
+		} else {
+			s = normalizeSpreadURL(s)
+		}
+		return escapeSpreadAttrHTML(s)
+	case "js":
+		if encoded, err := json.Marshal(s); err == nil {
+			s = string(encoded)
+		}
+		return escapeSpreadAttrHTML(s)
+	case "css":
+		return escapeSpreadAttrHTML(filterSpreadCSS(s))
+	case "srcset":
+		return escapeSpreadAttrHTML(filterSpreadSrcset(s))
+	default:
+		return unescapedSpreadText(v)
+	}
+}
+
+// unescapedSpreadText mirrors html/template's plain attribute-context handling
+// of trusted template.HTML: strip markup tags and use the normalizing
+// attribute replacement table (which leaves existing entities' ampersands
+// alone).
 func unescapedSpreadText(v any) string {
 	if v == nil {
 		return ""

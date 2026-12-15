@@ -53,8 +53,8 @@ func TestEscapedInterpolationXML(t *testing.T) {
 
 // TestEscapedInterpolationAttributeBoundary covers quoted-attribute edge cases:
 // attribute delimiter escapes inside escaped interpolation are literal text,
-// escaped interpolation does not trigger the deferred TASK-19 diagnostic, and
-// compact Go expressions that merely contain the characters "#{...}" remain
+// escaped interpolation stays literal alongside attribute-value interpolation,
+// and compact Go expressions that merely contain the characters "#{...}" remain
 // expressions. Merged literal attributes preserve a literal backslash through
 // the merge round trip.
 func TestEscapedInterpolationAttributeBoundary(t *testing.T) {
@@ -104,7 +104,7 @@ func TestEscapedInterpolationAttributeBoundary(t *testing.T) {
 		source := `a#v(title="a"+"#{X}") link` + "\n"
 		emitted, err := jade.Parse("attr.pug", []byte(source))
 		if err != nil {
-			t.Fatalf("compact expression attribute must not raise TASK-19: %v\n%s", err, emitted)
+			t.Fatalf("compact expression attribute must not be parsed as attribute interpolation: %v\n%s", err, emitted)
 		}
 		rendered := executeTemplate(t, "attr.pug", emitted, map[string]any{"X": "ignored"})
 		attrs := elementAttributes(t, rendered)["v"]
