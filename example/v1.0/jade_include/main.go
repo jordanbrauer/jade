@@ -5,8 +5,8 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/Joker/hpp"
 	"github.com/jordanbrauer/jade"
+	"github.com/jordanbrauer/jade/example/v1.0/internal/pretty"
 )
 
 func handler(w http.ResponseWriter, r *http.Request) {
@@ -14,7 +14,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("\nParseFile error: %v", err)
 	}
-	log.Printf("%s\n\n", hpp.PrPrint(jade_tpl))
+	log.Printf("%s\n\n", pretty.PrPrint(jade_tpl))
 
 	//
 

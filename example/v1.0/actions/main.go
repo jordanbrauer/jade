@@ -6,8 +6,8 @@ import (
 	"io/ioutil"
 	"net/http"
 
-	"github.com/Joker/hpp"
 	"github.com/jordanbrauer/jade"
+	"github.com/jordanbrauer/jade/example/v1.0/internal/pretty"
 )
 
 type Person struct {
@@ -34,7 +34,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		fmt.Printf("\nParse error: %v", err)
 		return
 	}
-	fmt.Printf("%s", hpp.PrPrint(jadeTpl))
+	fmt.Printf("%s", pretty.PrPrint(jadeTpl))
 
 	//
 

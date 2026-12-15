@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"io/ioutil"
 
-	"github.com/Joker/hpp"
 	"github.com/jordanbrauer/jade"
+	"github.com/jordanbrauer/jade/example/v1.0/internal/pretty"
 )
 
 func main() {
@@ -21,5 +21,5 @@ func main() {
 		return
 	}
 
-	fmt.Printf("\nOutput:\n\n%s", hpp.PrPrint(tmpl))
+	fmt.Printf("\nOutput:\n\n%s", pretty.PrPrint(tmpl))
 }
