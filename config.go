@@ -1,76 +1,17 @@
 package jade
 
-import "io/ioutil"
+import (
+	"io/ioutil"
 
-//go:generate stringer -type=nodeType -output=node_string.go
+	"github.com/jordanbrauer/jade/internal/emit"
+)
 
 var TabSize = 4
 var ReadFunc = ioutil.ReadFile
 
 var (
-	golang_mode  = false
-	tag__bgn     = "<%s%s>"
-	tag__end     = "</%s>"
-	tag__void    = "<%s%s/>"
-	tag__arg_esc = ` %s="{{ print %s }}"`
-	tag__arg_une = ` %s="{{ safeHTML (%s) }}"`
-	tag__arg_str = ` %s="%s"`
-	tag__arg_add = `%s " " %s`
-	tag__arg_bgn = ""
-	tag__arg_end = ""
-
-	cond__if     = "{{ if %s }}"
-	cond__unless = "{{ if not %s }}"
-	cond__while  = "{{ range %s }}"
-	cond__for    = "{{ range %s := %s }}"
-	cond__for_kv = "{{ range %s, %s := %s }}"
-	cond__end    = "{{ end }}"
-
-	code__for_else = "{{ else }}"
-
-	code__longcode     = "{{/* %s */}}"
-	code__buffered     = "{{ %s }}"
-	code__xml_buffered = "{{ xmlText (%s) }}"
-	code__unescaped    = "{{ safeHTML (%s) }}"
-	code__else         = "{{ else }}"
-	code__else_if      = "{{ else if %s }}"
-	// code__mix_block is retained for Config compatibility. Pug mixin blocks are
-	// now resolved per use into real nodes at the `block` placeholder, so no
-	// comment placeholder is emitted.
-	code__mix_block = "{{/* block */}}"
-
-	// A Pug case block compiles to an equality chain over one captured value,
-	// because html/template has no switch. cond__case declares the template
-	// variable that holds the case expression (evaluated once) and opens the
-	// chain with the first when test; code__case_when appends the remaining
-	// tests and code__case_def opens the optional default body. Comparisons use
-	// the html/template eq built-in, so they are Go equality, never JavaScript
-	// coercion, and there is no fallthrough. An override must keep the operand
-	// order: cond__case takes the variable name, the case expression, the same
-	// variable name and the first when value; code__case_when takes the variable
-	// name and one when value.
-	cond__case      = "{{ $%s := %s }}{{ if eq $%s (%s) }}"
-	code__case_when = "{{ else if eq $%s (%s) }}"
-	code__case_def  = "{{ else }}"
-
-	text__str     = "%s"
-	text__comment = "<!--%s -->"
-
-	mixin__bgn     = "\n%s"
-	mixin__end     = ""
-	mixin__var_bgn = ""
-	mixin__var     = "{{ $%s := %s }}"
-	// mixin__var_rest is retained for Config compatibility. Rest parameters now
-	// bind a `list` helper call through mixin__var, so this slot no longer
-	// affects emission.
-	mixin__var_rest = "{{ $%s := %#v }}"
-	mixin__var_end  = "\n"
-	// The mixin block slots are retained for Config compatibility. Pug mixin
-	// blocks are now resolved per use and emitted at the `block` placeholder,
-	// so these slots no longer surround the caller block content.
-	mixin__var_block_bgn = ""
-	mixin__var_block     = ""
-	mixin__var_block_end = ""
+	golangMode = false
+	format     = emit.DefaultFormat()
 )
 
 type ReplaseTokens struct {
@@ -118,118 +59,126 @@ type ReplaseTokens struct {
 }
 
 func Config(c ReplaseTokens) {
-	golang_mode = c.GolangMode
+	golangMode = c.GolangMode
 	if c.TagBgn != "" {
-		tag__bgn = c.TagBgn
+		format.TagBgn = c.TagBgn
 	}
 	if c.TagEnd != "" {
-		tag__end = c.TagEnd
+		format.TagEnd = c.TagEnd
 	}
 	if c.TagVoid != "" {
-		tag__void = c.TagVoid
+		format.TagVoid = c.TagVoid
 	}
 	if c.TagArgEsc != "" {
-		tag__arg_esc = c.TagArgEsc
+		format.TagArgEsc = c.TagArgEsc
 	}
 	if c.TagArgUne != "" {
-		tag__arg_une = c.TagArgUne
+		format.TagArgUne = c.TagArgUne
 	}
 	if c.TagArgStr != "" {
-		tag__arg_str = c.TagArgStr
+		format.TagArgStr = c.TagArgStr
 	}
 	if c.TagArgAdd != "" {
-		tag__arg_add = c.TagArgAdd
+		format.TagArgAdd = c.TagArgAdd
 	}
 	if c.TagArgBgn != "" {
-		tag__arg_bgn = c.TagArgBgn
+		format.TagArgBgn = c.TagArgBgn
 	}
 	if c.TagArgEnd != "" {
-		tag__arg_end = c.TagArgEnd
+		format.TagArgEnd = c.TagArgEnd
 	}
 	if c.CondIf != "" {
-		cond__if = c.CondIf
+		format.CondIf = c.CondIf
 	}
 	if c.CondUnless != "" {
-		cond__unless = c.CondUnless
+		format.CondUnless = c.CondUnless
 	}
 	if c.CondCase != "" {
-		cond__case = c.CondCase
+		format.CondCase = c.CondCase
 	}
 	if c.CondWhile != "" {
-		cond__while = c.CondWhile
+		format.CondWhile = c.CondWhile
 	}
 	if c.CondFor != "" {
-		cond__for = c.CondFor
+		format.CondFor = c.CondFor
 	}
 	if c.CondForKV != "" {
-		cond__for_kv = c.CondForKV
+		format.CondForKV = c.CondForKV
 	}
 	if c.CondEnd != "" {
-		cond__end = c.CondEnd
+		format.CondEnd = c.CondEnd
 	}
 	if c.CodeForElse != "" {
-		code__for_else = c.CodeForElse
+		format.CodeForElse = c.CodeForElse
 	}
 	if c.CodeLongcode != "" {
-		code__longcode = c.CodeLongcode
+		format.CodeLongcode = c.CodeLongcode
 	}
 	if c.CodeBuffered != "" {
-		code__buffered = c.CodeBuffered
+		format.CodeBuffered = c.CodeBuffered
 	}
 	if c.CodeUnescaped != "" {
-		code__unescaped = c.CodeUnescaped
+		format.CodeUnescaped = c.CodeUnescaped
 	}
 	if c.CodeElse != "" {
-		code__else = c.CodeElse
+		format.CodeElse = c.CodeElse
 	}
 	if c.CodeElseIf != "" {
-		code__else_if = c.CodeElseIf
+		format.CodeElseIf = c.CodeElseIf
 	}
 	if c.CodeCaseWhen != "" {
-		code__case_when = c.CodeCaseWhen
+		format.CodeCaseWhen = c.CodeCaseWhen
 	}
 	if c.CodeCaseDef != "" {
-		code__case_def = c.CodeCaseDef
+		format.CodeCaseDef = c.CodeCaseDef
 	}
 	if c.CodeMixBlock != "" {
-		code__mix_block = c.CodeMixBlock
+		format.CodeMixBlock = c.CodeMixBlock
 	}
 	if c.TextStr != "" {
-		text__str = c.TextStr
+		format.TextStr = c.TextStr
 	}
 	if c.TextComment != "" {
-		text__comment = c.TextComment
+		format.TextComment = c.TextComment
 	}
 	if c.MixinBgn != "" {
-		mixin__bgn = c.MixinBgn
+		format.MixinBgn = c.MixinBgn
 	}
 	if c.MixinEnd != "" {
-		mixin__end = c.MixinEnd
+		format.MixinEnd = c.MixinEnd
 	}
 	if c.MixinVarBgn != "" {
-		mixin__var_bgn = c.MixinVarBgn
+		format.MixinVarBgn = c.MixinVarBgn
 	}
 	if c.MixinVar != "" {
-		mixin__var = c.MixinVar
+		format.MixinVar = c.MixinVar
 	}
 	if c.MixinVarRest != "" {
-		mixin__var_rest = c.MixinVarRest
+		format.MixinVarRest = c.MixinVarRest
 	}
 	if c.MixinVarEnd != "" {
-		mixin__var_end = c.MixinVarEnd
+		format.MixinVarEnd = c.MixinVarEnd
 	}
 	if c.MixinVarBlockBgn != "" {
-		mixin__var_block_bgn = c.MixinVarBlockBgn
+		format.MixinVarBlockBgn = c.MixinVarBlockBgn
 	}
 	if c.MixinVarBlock != "" {
-		mixin__var_block = c.MixinVarBlock
+		format.MixinVarBlock = c.MixinVarBlock
 	}
 	if c.MixinVarBlockEnd != "" {
-		mixin__var_block_end = c.MixinVarBlockEnd
+		format.MixinVarBlockEnd = c.MixinVarBlockEnd
 	}
 }
 
-//
+// emitConfig captures the current legacy configuration as an explicit
+// immutable emit configuration for one compilation.
+func emitConfig(mode OutputMode) emit.Config {
+	om := emit.OutputHTML
+	if mode == OutputXML {
+		om = emit.OutputXML
+	}
+	return emit.Config{Format: format, OutputMode: om, GolangMode: golangMode}
+}
 
 type goFilter struct {
 	Name, Args, Import string
@@ -239,29 +188,3 @@ var goFlt goFilter
 
 // global variable access (goFlt)
 func UseGoFilter() *goFilter { return &goFlt }
-
-//
-
-// nodeType identifies the type of a parse tree node.
-type nodeType int8
-
-// Type returns itself and provides an easy default implementation
-// for embedding in a Node. Embedded in all non-trivial Nodes.
-func (t nodeType) Type() nodeType {
-	return t
-}
-
-const (
-	nodeText nodeType = iota
-	nodeList
-	nodeTag
-	nodeCode
-	nodeCond
-	nodeString
-	nodeDoctype
-	nodeMixin
-	nodeBlock
-	nodeCase
-	nodeMixinBlock
-	nodeFilter
-)

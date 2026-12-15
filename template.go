@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+
+	"github.com/jordanbrauer/jade/internal/emit"
 )
 
 /*
@@ -48,11 +50,11 @@ func compileTree(t *tree, text []byte) (string, error) {
 	if _, err := t.Parse(text); err != nil {
 		return "", err
 	}
-	bb := new(bytes.Buffer)
-	if err := t.emit(bb); err != nil {
+	var out bytes.Buffer
+	if err := t.emit(&out); err != nil {
 		return "", err
 	}
-	return bb.String(), nil
+	return out.String(), nil
 }
 
 // Preprocess compiles Pug source without a caller-supplied filesystem, which is
@@ -95,12 +97,22 @@ func ParseFileFromFileSystem(fname string, fs http.FileSystem) (str string, err 
 	return ParseWithFileSystem(fname, text, fs)
 }
 
-// emit runs the binding pass and writes the tree's html/template source.
+// emit runs lowering, binding and post-bind finalization, then writes the tree's
+// html/template source through internal/emit with explicit configuration.
 // Failures are source-located diagnostics: emission never panics out of the
 // package and never writes compiler error text into the template.
 func (t *tree) emit(b io.Writer) (err error) {
 	defer t.recover(&err)
+	t.lower()
 	t.bind()
-	t.Root.WriteIn(b)
-	return nil
+	t.finalize()
+	out, err := emit.Emit(t.Root, emitConfig(t.mode))
+	if err != nil {
+		if ee, ok := err.(*emit.Error); ok {
+			return t.diagnosticAt(ee.Source, ee.Pos, "%s", ee.Msg)
+		}
+		return t.diagnostic(0, "%v", err)
+	}
+	_, err = io.WriteString(b, out)
+	return err
 }

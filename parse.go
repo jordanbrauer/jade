@@ -9,24 +9,28 @@ import (
 	"io/fs"
 	"unicode/utf8"
 
+	"github.com/jordanbrauer/jade/internal/ast"
 	"github.com/jordanbrauer/jade/internal/lexer"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // Tree is the representation of a single parsed template.
 type tree struct {
-	Name string    // name of the template represented by the tree.
-	Root *listNode // top-level root of the tree.
-	text string    // text parsed to create the template (or its parent)
+	Name   string    // name of the template represented by the tree.
+	Root   *ast.List // top-level root of the tree.
+	text   string    // text parsed to create the template (or its parent)
+	source *ast.Source
 
 	// Parsing only; cleared after parse.
 	lex       *lexer.Lexer
 	token     [3]syntax.Token // three-token lookahead for parser.
 	peekCount int
 
-	mixin map[string]*mixinNode
-	block map[string]*listNode
-	bound bool // binding pass applied; see bind()
+	mixin      map[string]*ast.Mixin
+	block      map[string]*ast.List
+	blockOrder *[]*ast.List
+	lowered    bool // lowering pass applied; see lower()
+	bound      bool // binding pass applied; see bind()
 
 	// mixinDepth counts the mixin definitions currently being parsed. A bare
 	// `block` is Pug's mixin block placeholder only inside that context; at
@@ -47,10 +51,11 @@ func (t *tree) Copy() *tree {
 		return nil
 	}
 	return &tree{
-		Name: t.Name,
-		Root: t.Root.CopyList(),
-		text: t.text,
-		mode: t.mode,
+		Name:   t.Name,
+		Root:   t.Root.CopyList(),
+		text:   t.text,
+		source: t.source,
+		mode:   t.mode,
 	}
 }
 
@@ -140,11 +145,10 @@ func (t *tree) abort(err error) {
 	panic(err)
 }
 
-// fail reports an emission-time diagnostic at a node's source position.
-// Emission only fails for states the parser should already have rejected, so a
-// failure is a diagnostic rather than placeholder text in the output.
-func (t *tree) fail(p syntax.Pos, format string, args ...interface{}) {
-	t.abort(t.diagnostic(p, format, args...))
+// failAt reports a lowering, binding or emission-time diagnostic at a node's
+// source provenance and byte offset.
+func (t *tree) failAt(src *ast.Source, p syntax.Pos, format string, args ...interface{}) {
+	t.abort(t.diagnosticAt(src, p, format, args...))
 }
 
 // diagnostic builds a source-located error for the byte offset p in this
@@ -152,6 +156,16 @@ func (t *tree) fail(p syntax.Pos, format string, args ...interface{}) {
 func (t *tree) diagnostic(p syntax.Pos, format string, args ...interface{}) *Error {
 	line, col := t.lineCol(p)
 	return &Error{Name: t.Name, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
+}
+
+// diagnosticAt builds a source-located error using the source that owns a node,
+// so diagnostics in included or extended files name that file and position.
+func (t *tree) diagnosticAt(src *ast.Source, p syntax.Pos, format string, args ...interface{}) *Error {
+	if src == nil {
+		return t.diagnostic(p, format, args...)
+	}
+	line, col := src.LineCol(p)
+	return &Error{Name: src.Name, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
 }
 
 // lineCol maps a byte offset in the Pug source to a 1-based line and column.
@@ -208,9 +222,11 @@ func (t *tree) recover(errp *error) {
 
 func (t *tree) Parse(text []byte) (tree *tree, err error) {
 	defer t.recover(&err)
+	t.lowered = false
 	t.bound = false
 	t.lex = lexer.New(t.Name, text, TabSize)
 	t.text = string(text)
+	t.source = &ast.Source{Name: t.Name, Text: t.text}
 	if t.path == "" {
 		t.path = pathKey(t.Name)
 	}
@@ -227,9 +243,10 @@ func (t *tree) Parse(text []byte) (tree *tree, err error) {
 // representation.
 func newTree(name string) *tree {
 	return &tree{
-		Name:    name,
-		mixin:   map[string]*mixinNode{},
-		block:   map[string]*listNode{},
-		filters: defaultFilterRegistry(),
+		Name:       name,
+		mixin:      map[string]*ast.Mixin{},
+		block:      map[string]*ast.List{},
+		blockOrder: &[]*ast.List{},
+		filters:    defaultFilterRegistry(),
 	}
 }

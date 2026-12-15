@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jordanbrauer/jade/internal/ast"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
@@ -121,7 +122,7 @@ func (t *tree) bind() {
 	b.nodes(t.Root.Nodes, root)
 
 	// Block bodies live in t.block, not under t.Root, but are emitted by
-	// blockNode; bind them in a fixed order so output stays deterministic.
+	// resolved block nodes; bind them in a fixed order so output stays deterministic.
 	names := make([]string, 0, len(t.block))
 	for name := range t.block {
 		names = append(names, name)
@@ -134,88 +135,88 @@ func (t *tree) bind() {
 	}
 }
 
-func (b *binder) nodes(ns []node, s *scope) {
+func (b *binder) nodes(ns []ast.Node, s *scope) {
 	for _, n := range ns {
 		b.node(n, s)
 	}
 }
 
-func (b *binder) node(n node, s *scope) {
+func (b *binder) node(n ast.Node, s *scope) {
 	switch v := n.(type) {
-	case *listNode:
+	case *ast.List:
 		b.nodes(v.Nodes, s)
-	case *tagNode:
+	case *ast.Tag:
 		for i, code := range v.AttrCode {
 			var fragPos []syntax.Pos
 			if i < len(v.AttrFragPos) {
 				fragPos = v.AttrFragPos[i]
 			}
 			if i < len(v.AttrFrags) && len(v.AttrFrags[i]) > 1 {
-				if val, ok := b.bindMergedInterp(v.tr, v.AttrFrags[i], fragPos, s, v.pos); ok {
-					v.setAttrBound(i, val)
+				if val, ok := b.bindMergedInterp(v.Origin(), v.AttrFrags[i], fragPos, s, v.Offset()); ok {
+					v.SetAttrBound(i, val)
 					continue
 				}
-				v.AttrCode[i] = b.mergedAttr(v.tr, v.AttrFrags[i], s, v.pos)
+				v.AttrCode[i] = b.mergedAttr(v.Origin(), v.AttrFrags[i], s, v.Offset())
 				continue
 			}
-			p := v.pos
+			p := v.Offset()
 			if len(fragPos) > 0 {
 				p = fragPos[0]
 			}
-			if val, ok := b.bindInterpAttr(v.tr, code, s, p); ok {
-				v.setAttrBound(i, val)
+			if val, ok := b.bindInterpAttr(v.Origin(), code, s, p); ok {
+				v.SetAttrBound(i, val)
 				continue
 			}
-			v.AttrCode[i] = b.attrExpr(v.tr, code, s, p)
+			v.AttrCode[i] = b.attrExpr(v.Origin(), code, s, p)
 		}
 		for i := range v.Spreads {
 			expr := strings.TrimSpace(v.Spreads[i].Expr)
 			if expr == "" {
-				v.tr.fail(v.Spreads[i].Pos, "&attributes is missing an expression")
+				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes is missing an expression")
 			}
 			if kind := staticSpreadNonMapKind(expr); kind != "" {
-				v.tr.fail(v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
+				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
 			}
-			v.Spreads[i].Expr = b.expr(v.tr, expr, s, v.Spreads[i].Pos)
+			v.Spreads[i].Expr = b.expr(v.Origin(), expr, s, v.Spreads[i].Pos)
 		}
 		b.nodes(v.Nodes, s)
-	case *condNode:
-		switch v.condType {
+	case *ast.Cond:
+		switch v.CondType {
 		case syntax.TokenFor, syntax.TokenEach, syntax.TokenForIfNotContain:
 			b.each(v, s)
 		default:
-			v.cond = b.expr(v.tr, v.cond, s, v.pos)
+			v.Cond = b.expr(v.Origin(), v.Cond, s, v.Offset())
 			b.nodes(v.Nodes, s)
 		}
-	case *caseNode:
+	case *ast.Case:
 		// The case expression and every when value are ordinary expressions:
 		// they resolve loop and mixin variables, and the translator diagnoses
 		// anything outside the supported subset. Branch bodies share the
 		// enclosing scope: case introduces no binding.
-		v.varName = b.nextCaseVar(s)
-		v.cond = b.expr(v.tr, v.cond, s, v.pos)
+		v.VarName = b.nextCaseVar(s)
+		v.Cond = b.expr(v.Origin(), v.Cond, s, v.Offset())
 		for _, br := range v.Branches {
-			br.cond = b.expr(v.tr, br.cond, s, br.pos)
+			br.Cond = b.expr(v.Origin(), br.Cond, s, br.Pos)
 			b.nodes(br.Nodes, s)
 		}
 		b.nodes(v.Default, s)
-	case *codeNode:
+	case *ast.Code:
 		// Only code nodes that carry an expression are translated. Control-flow
 		// nodes such as `else` and `each ... else` use the token text as a
 		// keyword, not as an expression, and unbuffered `-` code is emitted as
 		// a template comment.
-		switch v.codeType {
+		switch v.CodeType {
 		case syntax.TokenCode, syntax.TokenElse, syntax.TokenForElse:
 			return
 		}
-		v.Code = []byte(b.expr(v.tr, string(v.Code), s, v.pos))
-	case *mixinNode:
+		v.Code = []byte(b.expr(v.Origin(), string(v.Code), s, v.Offset()))
+	case *ast.Mixin:
 		b.mixin(v, s)
-	case *mixinBlockNode:
+	case *ast.MixinBlock:
 		// The caller block content was bound once by b.mixin in the caller's
 		// scope; binding it again inside the mixin body would resolve it against
 		// the mixin parameters.
-	case *blockNode, *textNode, *doctypeNode, *filterNode:
+	case *ast.Block, *ast.Text, *ast.Doctype, *ast.Filter:
 		// No inline expressions. Block bodies are bound through tree.block;
 		// filters were already evaluated at compile time during parsing.
 	}
@@ -223,28 +224,28 @@ func (b *binder) node(n node, s *scope) {
 
 // each binds an each/range node: the range expression is resolved in the
 // enclosing scope, then the loop variables are declared for the body only.
-func (b *binder) each(n *condNode, s *scope) {
-	key, val, src, ok := n.parseForArgs()
+func (b *binder) each(n *ast.Cond, s *scope) {
+	key, val, src, ok := n.ParseForArgs()
 	if !ok {
-		n.cond = b.expr(n.tr, n.cond, s, n.pos)
+		n.Cond = b.expr(n.Origin(), n.Cond, s, n.Offset())
 		b.nodes(n.Nodes, s)
 		return
 	}
 
-	n.forExpr = b.expr(n.tr, strings.Trim(src, " "), s, n.pos)
+	n.ForExpr = b.expr(n.Origin(), strings.Trim(src, " "), s, n.Offset())
 
 	inner := newScope(s)
-	n.forVal = b.bindName(inner, val)
+	n.ForVal = b.bindName(inner, val)
 	if key != "" && key != "_" {
 		// Go range declares the key first: `range $key, $val := expr`.
-		n.forKey = b.bindName(inner, key)
+		n.ForKey = b.bindName(inner, key)
 	}
 	b.nodes(n.Nodes, inner)
 }
 
 // mixin binds mixin parameters. The use-site argument expressions are resolved
 // in the caller's scope, then each parameter is declared for the mixin body.
-func (b *binder) mixin(n *mixinNode, s *scope) {
+func (b *binder) mixin(n *ast.Mixin, s *scope) {
 	// The attribute slices may be shared with the mixin declaration and other
 	// uses, so bind a copy rather than rewriting them in place.
 	n.AttrName = append([]string(nil), n.AttrName...)
@@ -261,7 +262,7 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 			// semantics, then build the template-data list expression.
 			parts := make([]string, len(n.RestArgs))
 			for j, arg := range n.RestArgs {
-				parts[j] = b.expr(n.tr, arg, s, n.pos)
+				parts[j] = b.expr(n.Origin(), arg, s, n.Offset())
 			}
 			if len(parts) == 0 {
 				n.AttrCode[i] = "(list)"
@@ -269,7 +270,7 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 				n.AttrCode[i] = "(list " + strings.Join(parts, " ") + ")"
 			}
 		} else {
-			n.AttrCode[i] = b.expr(n.tr, n.AttrCode[i], s, n.pos)
+			n.AttrCode[i] = b.expr(n.Origin(), n.AttrCode[i], s, n.Offset())
 		}
 
 		base := strings.TrimLeft(name, ".")
@@ -287,7 +288,7 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 	// block would shadow a parameter the body still uses.
 	saved := b.avoid
 	b.avoid = reserveVars(saved, inner.vars)
-	b.nodes(n.block, s)
+	b.nodes(n.Block, s)
 	b.avoid = saved
 	b.nodes(n.Nodes, inner)
 }
@@ -313,10 +314,10 @@ func (b *binder) nextCaseVar(s *scope) string {
 // chain. owner is the tree that contains the node, so a diagnostic in an
 // included or extended file names that file and its line rather than the root
 // template's.
-func (b *binder) expr(owner *tree, src string, s *scope, p syntax.Pos) string {
+func (b *binder) expr(owner *ast.Source, src string, s *scope, p syntax.Pos) string {
 	out, err := translateExpression(src, s)
 	if err != nil {
-		owner.fail(p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
+		b.tree.failAt(owner, p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
 	}
 	return out
 }
@@ -325,11 +326,11 @@ func (b *binder) expr(owner *tree, src string, s *scope, p syntax.Pos) string {
 // #{...}/!{...} interpolation and translates its expression segments in the
 // active scope. It returns ok=false when the value has no interpolation (or is
 // not a complete quoted literal), so ordinary quoted client values stay opaque.
-func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p syntax.Pos) (*attrValue, bool) {
-	if !isQuoteQuoted(src) {
+func (b *binder) bindInterpAttr(owner *ast.Source, src string, s *scope, p syntax.Pos) (*ast.AttrValue, bool) {
+	if !ast.IsQuoteQuoted(src) {
 		return nil, false
 	}
-	if _, ok := attrLiteral(src); !ok {
+	if _, ok := ast.AttrLiteral(src); !ok {
 		return nil, false
 	}
 	return b.parseAttrInterp(owner, src, s, p)
@@ -337,30 +338,30 @@ func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p syntax.Pos)
 
 // parseAttrInterp parses and translates the interpolation segments of one
 // quoted attribute value token whose source starts at p.
-func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p syntax.Pos) (*attrValue, bool) {
+func (b *binder) parseAttrInterp(owner *ast.Source, src string, s *scope, p syntax.Pos) (*ast.AttrValue, bool) {
 	parts, hasInterp, ierr := parseQuotedAttrInterpolation(src)
 	if ierr != nil {
-		owner.fail(p+syntax.Pos(ierr.offset), "%s", ierr.msg)
+		b.tree.failAt(owner, p+syntax.Pos(ierr.offset), "%s", ierr.msg)
 	}
 	if !hasInterp {
 		return nil, false
 	}
-	val := &attrValue{}
+	val := &ast.AttrValue{}
 	for _, part := range parts {
 		if !part.dynamic {
 			if part.lit != "" {
-				val.parts = append(val.parts, attrSegment{lit: part.lit})
+				val.Parts = append(val.Parts, ast.AttrSegment{Lit: part.lit})
 			}
 			continue
 		}
 		out, err := translateExpression(part.expr, s)
 		if err != nil {
-			owner.fail(p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
+			b.tree.failAt(owner, p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
 		}
-		val.parts = append(val.parts, attrSegment{
-			expr:    out,
-			dynamic: true,
-			trusted: part.trusted,
+		val.Parts = append(val.Parts, ast.AttrSegment{
+			Expr:    out,
+			Dynamic: true,
+			Trusted: part.trusted,
 		})
 	}
 	return val, true
@@ -371,18 +372,18 @@ func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p syntax.Pos
 // are converted into literal/dynamic segments and joined with the same single
 // space merge rule as mergedAttr. When no fragment interpolates, it returns
 // ok=false so the existing mergedAttr path (and its emitted shape) is kept.
-func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []syntax.Pos, s *scope, p syntax.Pos) (*attrValue, bool) {
-	parsed := make([]*attrValue, len(frags))
+func (b *binder) bindMergedInterp(owner *ast.Source, frags []string, positions []syntax.Pos, s *scope, p syntax.Pos) (*ast.AttrValue, bool) {
+	parsed := make([]*ast.AttrValue, len(frags))
 	anyInterp := false
 	for i, raw := range frags {
 		part := strings.TrimSpace(raw)
 		if part == "" {
-			owner.fail(p, "attribute merge: empty expression fragment")
+			b.tree.failAt(owner, p, "attribute merge: empty expression fragment")
 		}
-		if !isQuoteQuoted(part) {
+		if !ast.IsQuoteQuoted(part) {
 			continue
 		}
-		if _, ok := attrLiteral(part); !ok {
+		if _, ok := ast.AttrLiteral(part); !ok {
 			continue
 		}
 		pp := p
@@ -398,27 +399,27 @@ func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []synta
 	if !anyInterp {
 		return nil, false
 	}
-	val := &attrValue{}
+	val := &ast.AttrValue{}
 	for i, raw := range frags {
 		part := strings.TrimSpace(raw)
 		if i > 0 {
-			val.parts = append(val.parts, attrSegment{lit: " "})
+			val.Parts = append(val.Parts, ast.AttrSegment{Lit: " "})
 		}
 		if parsed[i] != nil {
-			val.parts = append(val.parts, parsed[i].parts...)
+			val.Parts = append(val.Parts, parsed[i].Parts...)
 			continue
 		}
-		if lit, ok := attrLiteral(part); ok {
+		if lit, ok := ast.AttrLiteral(part); ok {
 			if lit != "" {
-				val.parts = append(val.parts, attrSegment{lit: lit})
+				val.Parts = append(val.Parts, ast.AttrSegment{Lit: lit})
 			}
 			continue
 		}
 		out, err := translateExpression(part, s)
 		if err != nil {
-			owner.fail(p, "unsupported expression %q: %v", part, err)
+			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
 		}
-		val.parts = append(val.parts, attrSegment{expr: out, dynamic: true})
+		val.Parts = append(val.Parts, ast.AttrSegment{Expr: out, Dynamic: true})
 	}
 	return val, true
 }
@@ -426,38 +427,38 @@ func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []synta
 // attrExpr translates one tag attribute value. Quoted values are Pug attribute
 // literals, including HTMX/Alpine/Tailwind client expressions, so they bypass
 // go/parser entirely and keep the literal emission path.
-func (b *binder) attrExpr(owner *tree, src string, s *scope, p syntax.Pos) string {
-	if isQuoteQuoted(src) {
-		if _, ok := attrLiteral(src); ok {
+func (b *binder) attrExpr(owner *ast.Source, src string, s *scope, p syntax.Pos) string {
+	if ast.IsQuoteQuoted(src) {
+		if _, ok := ast.AttrLiteral(src); ok {
 			return src
 		}
 	}
 	return b.expr(owner, src, s, p)
 }
 
-// mergedAttr translates the fragments tagNode.attr records for a repeated
+// mergedAttr translates the fragments a tag records for a repeated
 // attribute (Pug class shorthand and duplicate attributes). All-literal
 // fragments collapse back into one quoted string so class shorthand stays a
 // literal attribute; mixed fragments translate each expression and concatenate
 // with the template print built-in. Keeping the fragments structured means a
 // string literal containing ` " " ` is never mistaken for a merge boundary.
-func (b *binder) mergedAttr(owner *tree, parts []string, s *scope, p syntax.Pos) string {
+func (b *binder) mergedAttr(owner *ast.Source, parts []string, s *scope, p syntax.Pos) string {
 	literals := make([]string, len(parts))
 	translated := make([]string, len(parts))
 	allLiteral := true
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			owner.fail(p, "attribute merge: empty expression fragment")
+			b.tree.failAt(owner, p, "attribute merge: empty expression fragment")
 		}
-		if v, ok := attrLiteral(part); ok {
+		if v, ok := ast.AttrLiteral(part); ok {
 			literals[i] = v
 			continue
 		}
 		allLiteral = false
 		out, err := translateExpression(part, s)
 		if err != nil {
-			owner.fail(p, "unsupported expression %q: %v", part, err)
+			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
 		}
 		translated[i] = out
 	}
