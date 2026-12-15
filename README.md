@@ -525,7 +525,7 @@ More design detail:
 - [`PLAN.md`](PLAN.md) — supported subset, architecture, and deferred work.
 - [`docs/decision-map.md`](docs/decision-map.md) — decision status and
   rationale.
-- `backlog/` — implemented and deferred compiler work.
+- `.backlog/` — implemented and deferred compiler work.
 
 ## Provenance and license
 

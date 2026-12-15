@@ -789,7 +789,7 @@ func TestSupportMatrixCoverage(t *testing.T) {
 			task := match[2]
 			got, ok := tasks[task]
 			if !ok {
-				t.Errorf("row %q links %s, which is not a deferred task file under backlog/tasks", row.feature, task)
+				t.Errorf("row %q links %s, which is not a deferred task file under .backlog/tasks", row.feature, task)
 			} else if got != milestone {
 				t.Errorf("row %q links %s as %s, but the task belongs to %s", row.feature, task, milestone, got)
 			}
@@ -805,11 +805,11 @@ func TestSupportMatrixCoverage(t *testing.T) {
 	}
 }
 
-// backlogTasks returns the deferred task IDs that live in backlog/tasks and
+// backlogTasks returns the deferred task IDs that live in .backlog/tasks and
 // their milestone, so a matrix row cannot link a task that does not exist.
 func backlogTasks(t *testing.T) map[string]string {
 	t.Helper()
-	paths, err := filepath.Glob(filepath.Join(repoRoot(t), "backlog", "tasks", "task-*.md"))
+	paths, err := filepath.Glob(filepath.Join(repoRoot(t), ".backlog", "tasks", "task-*.md"))
 	if err != nil {
 		t.Fatalf("glob backlog tasks: %v", err)
 	}

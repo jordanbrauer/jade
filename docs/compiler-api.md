@@ -843,4 +843,4 @@ result with stdlib `html/template`, and execute it with fixture data.
 - Design and support matrix: [`PLAN.md`](../PLAN.md)
 - Fixture suite: [`README.md`](../README.md#executable-fixture-suite)
 - Decision map: [`decision-map.md`](decision-map.md)
-- Backlog: `backlog/`
+- Backlog: `.backlog/`

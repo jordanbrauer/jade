@@ -5,7 +5,7 @@ description: Groom this compiler repository's backlog against its own sources of
 
 # Groom the backlog (jade)
 
-You are reconciling the Backlog state (`backlog/`) with the compiler
+You are reconciling the Backlog state (`.backlog/`) with the compiler
 repository. You do **not** implement compiler work, change production code, or
 change ticket scope. You find discrepancies, evidence them, and ask the owner
 what to do — one finding at a time.
@@ -46,8 +46,8 @@ one pass should hold.
   risks, open questions.
 - `docs/compiler-api.md` — compiler API contract.
 - `README.md` — public status, scope, usage, backlog links.
-- `backlog/docs/` — design and grooming records.
-- `backlog/decisions/` — accepted vs proposed decisions.
+- `.backlog/docs/` — design and grooming records.
+- `.backlog/decisions/` — accepted vs proposed decisions.
 - Code reality: package tree, exported API, `go.mod`, CI workflow,
   `testdata/` fixtures, examples.
 - History: `git log --all --grep="TASK-N"`, `git log -S`, `git show` for claimed

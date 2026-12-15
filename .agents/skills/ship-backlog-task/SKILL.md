@@ -5,7 +5,7 @@ description: Run one jade Backlog task from pickup through one reviewed commit. 
 
 # Ship one backlog task (jade)
 
-You are executing **exactly one** ticket from `backlog/`. One ticket = one
+You are executing **exactly one** ticket from `.backlog/`. One ticket = one
 commit. Do not pick up a second ticket in the same run.
 
 This workflow overrides any general “do not commit unless asked” rule: the
@@ -202,7 +202,7 @@ Verification: gofmt clean, go vet, go build, go test -race, <fixture evidence>
 Review: subagent verdict <n>/<n> ACs pass, 0 blocking findings"
 ```
 
-One commit per ticket, including the `backlog/` files for that ticket.
+One commit per ticket, including the `.backlog/` files for that ticket.
 Imperative mood, present tense, no conventional-commits prefix. No `--amend`,
 no squashing unrelated work, never a red tree, no push.
 

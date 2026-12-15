@@ -69,7 +69,7 @@ integration**. The boundary is deliberate and is documented in
 The compiler must not import a consumer framework. Compiler tests use stdlib
 `html/template`; consumer adoption lives in the consumer repository.
 
-The fork backlog lives under `backlog/` (`backlog task list --plain`). It holds
+The fork backlog lives under `.backlog/` (`backlog task list --plain`). It holds
 compiler work only. Consumer-side adoption tasks (including hex TASK-114/61/85)
 are cross-references, not fork tasks. Hex adoption is tracked in the hex
 repository.
