@@ -1,0 +1,13 @@
+//- Escaped interpolation renders literal interpolation text without evaluating
+//- it: the backslash is dropped and the sigil/expression text stays literal in
+//- text and quoted attribute contexts. Unescaped interpolation still evaluates
+//- and escapes through html/template. The JavaScript-looking literal proves no
+//- JavaScript is emitted or executed.
+p#escaped-hash Literal hash: \#{Markup}
+p#unescaped-hash Dynamic hash: #{Markup}
+p#escaped-bang Literal bang: \!{Markup}
+p#unescaped-bang Trusted bang: !{Markup}
+p#escaped-js Literal script: \#{window.pwned = 1}
+p#escaped-quotes Literal quotes: \#{"}"} and \!{'}'}
+div#escaped-attrs(data-hash="\#{Markup}" data-bang="\!{Markup}" data-mixed="before \#{Markup} after" data-quote="say \"\#{Markup}\"" data-special="\#{A & B < C}")
+p#escaped-normal Still normal: #{Value}

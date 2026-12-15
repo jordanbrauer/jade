@@ -527,6 +527,12 @@ escaping; the unescaped forms are an explicit escape hatch:
   interpolation, which is deferred to m-6 TASK-19 and is a source-located
   diagnostic. Other quoted values remain opaque client-side text; a backtick
   value keeps `#{...}`/`!{...}` literal when those characters are intended.
+  Backslash-escaped interpolation (`\#{...}` or `\!{...}`) is literal in both
+  text and quoted attribute values: the backslash is dropped and the
+  interpolation text renders without being evaluated or treated as deferred
+  attribute interpolation. An unterminated escaped interpolation is a
+  source-located diagnostic; literal characters are still escaped normally in
+  attribute and XML contexts.
 - `safeHTML` is part of `RuntimeFuncMap`; a consumer that renders source using
   `!{}` or `!=` must merge it.
 
@@ -607,11 +613,11 @@ The compiler passes them through and never evaluates client JavaScript:
   quotes;
 - a quoted value is one value: quotes, braces, brackets, parentheses, and
   colons inside it do not split or end it. A backslash escapes the delimiter
-  quote and is decoded again, because HTML has no backslash escapes; only the
-  delimiter is decoded, so a backslash before the other quote character
-  survives for client-side JavaScript. A quoted value cannot end in a lone
-  backslash: it escapes the closing quote and is reported as an unterminated
-  attribute list;
+  quote and is decoded again, because HTML has no backslash escapes. Apart
+  from the escaped-interpolation form below, only the delimiter is decoded, so
+  a backslash before the other quote character survives for client-side
+  JavaScript. A quoted value cannot end in a lone backslash: it escapes the
+  closing quote and is reported as an unterminated attribute list;
 - HTML entity encoding is the only transformation of a single- or
   double-quoted value, so the browser decodes the exact value the template
   author wrote. The `!=` form is emitted without it;
@@ -620,7 +626,9 @@ The compiler passes them through and never evaluates client JavaScript:
   or evaluated by the compiler. The emitted text is template source: a value
   that literally contains `{{ ... }}` is a template action;
 - a quoted value containing `#{...}` or `!{...}` is attribute-value
-  interpolation, deferred to m-6 TASK-19 and diagnosed;
+  interpolation, deferred to m-6 TASK-19 and diagnosed; a backslash-escaped
+  `\#{...}`/`\!{...}` is literal value text (the escape backslash is
+  dropped), not deferred interpolation;
 - `testdata/frontend/interop.pug` is the executable fixture.
   `jade_frontend_test.go` compiles it, parses the emitted source, renders it,
   and asserts every attribute name and decoded value.

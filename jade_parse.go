@@ -56,7 +56,9 @@ func (t *tree) hub(token item) (n node) {
 			fallthrough
 		case itemTag, itemTagInline, itemTagVoid, itemTagVoidInline:
 			return t.parseTag(token)
-		case itemText, itemComment, itemHTMLTag:
+		case itemText:
+			return t.newText(token.pos, t.unescapeTextInterpolation(token), token.typ)
+		case itemComment, itemHTMLTag:
 			return t.newText(token.pos, []byte(token.val), token.typ)
 		case itemCode:
 			t.errorfAt(token, "unbuffered code is not supported yet; use a data field or a template function")
@@ -231,13 +233,22 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 		case itemAttrSpace:
 			// skip
 		case itemAttr:
-			// Interpolation inside a quoted attribute value is deferred to
-			// TASK-19. Mixin arguments (qw == "") keep their previous literal
-			// handling; TASK-19 covers attributes, not mixin arguments.
-			if qw != "" && isQuoteQuoted(token.val) {
-				if value, ok := attrLiteral(token.val); ok {
-					if sigil, found := attrInterpolation(value); found {
-						t.errorfAt(token, "attribute-value interpolation (%s{...}) is not supported yet; pass the completed value from the data or use a template expression (deferred to m-6 TASK-19)", sigil)
+			// Unescaped interpolation inside a quoted attribute value is
+			// deferred to TASK-19. Backslash-escaped interpolation is literal
+			// text and is validated as a well-formed escape. Mixin arguments
+			// (qw == "") keep their previous literal handling; TASK-19 covers
+			// attributes, not mixin arguments.
+			if isQuoteQuoted(token.val) {
+				if _, ok := attrLiteral(token.val); ok {
+					sigil, found, badOffset, badSigil, malformed := scanAttrInterpolation(token.val)
+					if malformed {
+						bad := token
+						bad.pos = token.pos + pos(badOffset)
+						bad.val = token.val[badOffset:]
+						t.errorfAt(bad, "unterminated escaped interpolation (\\%c{...}): expected '}'", rune(badSigil))
+					}
+					if qw != "" && found {
+						t.errorfAt(token, "attribute-value interpolation (%s{...}) is not supported yet; pass the completed value from the data or use a template expression (deferred to m-6 TASK-19)", string(sigil))
 					}
 				}
 			}
@@ -316,20 +327,6 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 			t.errorfAt(token, "unexpected %q in attribute list", token.val)
 		}
 	}
-}
-
-// attrInterpolation reports whether a quoted attribute or mixin-argument value
-// asks for Pug interpolation. Interpolating inside an attribute value is
-// deferred to m-6 TASK-19; diagnosing it here keeps the deferred construct
-// from being emitted as literal `#{...}` text that silently renders wrong
-// output. Backtick values are Go raw strings and are not scanned.
-func attrInterpolation(value string) (string, bool) {
-	for _, sigil := range []string{"#", "!"} {
-		if strings.Contains(value, sigil+"{") {
-			return sigil, true
-		}
-	}
-	return "", false
 }
 
 // isBareAttrName reports whether s can be a new attribute name in a

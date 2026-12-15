@@ -268,7 +268,8 @@ func text(l *lexer) stateFn {
 			if sp := l.peek(); sp == '#' || sp == '!' {
 				l.next() // consume the escaped interpolation sigil
 				if l.peek() == '{' {
-					return l.errorf("escaped interpolation (\\%c{...}) is not supported", sp)
+					l.skipEscapedInterpolation()
+					continue
 				}
 				l.backup()
 			}
@@ -351,6 +352,42 @@ func text(l *lexer) stateFn {
 		}
 	}
 }
+
+// skipEscapedInterpolation consumes the body of a backslash-escaped
+// interpolation after its sigil has been read, up to and including its closing
+// '}'. If the escape is unterminated, the scan stops before the line break or
+// EOF so the raw text still reaches the parser, which reports the malformed
+// escape at the backslash. The backslash stays in the text token; the parser
+// removes it and keeps the interpolation literal.
+func (l *lexer) skipEscapedInterpolation() {
+	l.next() // consume '{'
+	var quote rune
+	for {
+		r := l.next()
+		switch {
+		case r == eof:
+			l.backup()
+			return
+		case r == '\n' || r == '\r':
+			l.backup()
+			return
+		case quote != 0:
+			if r == '\\' && quote != '`' {
+				if e := l.next(); e == eof || e == '\n' || e == '\r' {
+					l.backup()
+					return
+				}
+			} else if r == quote {
+				quote = 0
+			}
+		case r == '`' || r == '"' || r == '\'':
+			quote = r
+		case r == '}':
+			return
+		}
+	}
+}
+
 func (l *lexer) interpol(item itemType) {
 	l.backup()
 	if l.pos > l.start {

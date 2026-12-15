@@ -216,6 +216,10 @@ attributes merge with a space, and an explicit `!=` fragment marks the merged
 value trusted. Attribute-value interpolation itself (a quoted value containing `#{...}` or
 `!{...}`) is deferred to m-6 TASK-19 and is a source-located diagnostic; a
 backtick value keeps `#{}`/`!{}` literal when those characters are intended.
+A backslash escapes interpolation in text and quoted attribute values:
+`\#{expr}` and `\!{expr}` drop the backslash and render the literal
+interpolation text without evaluating it; an unterminated escape is a
+source-located diagnostic.
 
 ### Expressions
 

@@ -199,6 +199,34 @@ func TestParseDiagnostics(t *testing.T) {
 			wantCol:  9,
 			wantMsg:  `include "nope": no views/nope.pug or views/nope.jade file found`,
 		},
+		{
+			name:     "unterminated-escaped-interpolation",
+			source:   "p Literal \\#{Markup\n",
+			wantLine: 1,
+			wantCol:  11,
+			wantMsg:  `unterminated escaped interpolation (\#{...}): expected '}'`,
+		},
+		{
+			name:     "unterminated-escaped-interpolation-bang",
+			source:   "p Literal \\!{Markup\n",
+			wantLine: 1,
+			wantCol:  11,
+			wantMsg:  `unterminated escaped interpolation (\!{...}): expected '}'`,
+		},
+		{
+			name:     "unterminated-escaped-interpolation-attribute",
+			source:   "a(title=\"\\#{Markup\") link\n",
+			wantLine: 1,
+			wantCol:  10,
+			wantMsg:  `unterminated escaped interpolation (\#{...}): expected '}'`,
+		},
+		{
+			name:     "unterminated-escaped-interpolation-bang-attribute",
+			source:   "a(title=\"\\!{Markup\") link\n",
+			wantLine: 1,
+			wantCol:  10,
+			wantMsg:  `unterminated escaped interpolation (\!{...}): expected '}'`,
+		},
 	}
 
 	for _, tc := range cases {

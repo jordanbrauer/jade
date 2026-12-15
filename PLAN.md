@@ -329,7 +329,7 @@ Lua L2/L3 work) that will add it.
 | plain text and piped text | yes | |
 | interpolation `#{expr}` | yes | escaped by html/template |
 | tag interpolation `#[tag]` | yes | inline tags inside text blocks |
-| escaped interpolation `\#{expr}` | deferred | m-6 TASK-18; source-located diagnostic |
+| escaped interpolation `\#{expr}` | yes | literal text without evaluation in text and quoted attribute values; `\#{...}` and `\!{...}` drop the escape backslash and render the interpolation text; malformed/unterminated escapes are source-located diagnostics; unescaped attribute-value interpolation remains deferred to its matrix row |
 | attribute-value interpolation | deferred | m-6 TASK-19; source-located diagnostic |
 | unescaped interpolation `!{expr}` | restricted | `safeHTML` (decision-14); raw in text, JS-escaped in `script`/`style`, attribute-value interpolation deferred |
 | buffered code `= expr` | yes | Go expression; escaped by html/template |

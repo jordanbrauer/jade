@@ -118,6 +118,11 @@ func attrLiteral(a string) (string, bool) {
 		case c == '\\' && i+1 < len(a)-1 && a[i+1] == q:
 			b.WriteByte(q)
 			i++
+		case c == '\\' && i+2 < len(a)-1 && (a[i+1] == '#' || a[i+1] == '!') && a[i+2] == '{':
+			// A backslash-escaped interpolation sigil is literal text: drop
+			// only the escape backslash and keep `#{`/`!{` in the value.
+			b.WriteByte(a[i+1])
+			i++
 		case c == q:
 			// An unescaped inner delimiter means this is not a single literal
 			// (for example `"a" " " "b"` after attributes are merged).

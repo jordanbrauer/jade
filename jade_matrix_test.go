@@ -229,6 +229,33 @@ var supportMatrixEvidence = []matrixEvidence{
 		want:    []string{`<p id="interpolated">Interpolated: &lt;b&gt;hi&lt;/b&gt;</p>`},
 	},
 	{
+		// Backslash-escaped interpolation is literal text in both text and
+		// quoted attribute contexts, while unescaped interpolation in the same
+		// fixture still evaluates through the expression language. Attribute
+		// values escape their literal characters normally. No JavaScript is
+		// emitted or executed for a JavaScript-looking literal expression.
+		feature: featureEscapedInterpolation,
+		fixture: "matrix/escaped-interpolation.pug",
+		data:    matrixData(),
+		want: []string{
+			`<p id="escaped-hash">Literal hash: #{Markup}</p>`,
+			`<p id="unescaped-hash">Dynamic hash: &lt;b&gt;hi&lt;/b&gt;</p>`,
+			`<p id="escaped-bang">Literal bang: !{Markup}</p>`,
+			`<p id="unescaped-bang">Trusted bang: <b>hi</b></p>`,
+			`<p id="escaped-js">Literal script: #{window.pwned = 1}</p>`,
+			`<p id="escaped-quotes">Literal quotes: #{"}"} and !{'}'}</p>`,
+			`<div id="escaped-attrs" data-hash="#{Markup}" data-bang="!{Markup}" data-mixed="before #{Markup} after" data-quote="say &#34;#{Markup}&#34;" data-special="#{A &amp; B &lt; C}"></div>`,
+			`<p id="escaped-normal">Still normal: Ada</p>`,
+		},
+		wantEmitted: []string{
+			`Literal hash: #{Markup}`,
+			`Literal script: #{window.pwned = 1}`,
+			`data-hash="#{Markup}"`,
+			`data-special="#{A &amp; B &lt; C}"`,
+		},
+		notEmitted: []string{"<script", "javascript:", "function", "=>"},
+	},
+	{
 		feature: featureTagInterpolation,
 		fixture: "matrix/supported.pug",
 		data:    matrixData(),
@@ -571,6 +598,9 @@ func TestAttributeInterpolationDiagnostic(t *testing.T) {
 	}, {
 		name:   "unescaped",
 		source: "a(href!=\"!{URL}\") link\n",
+	}, {
+		name:   "escaped-then-unescaped",
+		source: "a(title=\"\\#{Literal} #{URL}\") link\n",
 	}}
 	for _, tc := range cases {
 		tc := tc

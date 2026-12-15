@@ -9,9 +9,9 @@ p This is #{Upper}
 p No escaping for #{`}`}!
 
 
-//- Backslash-escaped interpolation is not supported yet; it fails with a
-//- diagnostic (see testdata/unsupported/interpolation-escape.pug). The nested
-//- string form below produces the literal interpolation text.
+//- A backslash-escaped interpolation renders the literal interpolation text
+//- without evaluating it; the nested string form produces the same literal.
+p Escaping works with \#{interpolation}
 p Interpolation works with #{'#{interpolation}'} too!
 
 

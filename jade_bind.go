@@ -370,6 +370,10 @@ func quoteAttrLiteral(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] == '"' {
 			b.WriteByte('\\')
+		} else if s[i] == '\\' && i+2 < len(s) && (s[i+1] == '#' || s[i+1] == '!') && s[i+2] == '{' {
+			// attrLiteral decodes `\#{`/`\!{`, so double the backslash to keep
+			// the literal backslash through a merged-attribute round trip.
+			b.WriteByte('\\')
 		}
 		b.WriteByte(s[i])
 	}
