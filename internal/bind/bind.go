@@ -1,6 +1,11 @@
-package jade
+// Package bind applies the lexical binding pass to the internal syntax tree.
+// It resolves Pug-declared names (each/range loop variables, case captures and
+// mixin parameters) to Go template variables before emission, and it translates
+// expressions through the narrow internal/expr lookup contract.
+package bind
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,8 +70,6 @@ func (s *scope) allocated(cand string) bool {
 
 // binder walks a parsed tree and applies the binding rules.
 type binder struct {
-	tree *tree
-
 	// caseSeq numbers the template variables allocated for case blocks. The
 	// binder runs once per compilation over the assembled tree (including
 	// included and extended files), so names are unique across the emitted
@@ -110,31 +113,80 @@ func reserveVars(avoid map[string]bool, vars map[string]string) map[string]bool 
 	return out
 }
 
-// bind runs the binding pass once for the tree. It must happen before emission
-// and after every parse (including includes and extends), because only the
-// assembled tree knows the full nesting of loops and mixins.
-func (t *tree) bind() {
-	if t.bound {
-		return
+// Error is a source-located binding diagnostic. The root compiler converts it
+// to the public *jade.Error at the package boundary.
+type Error struct {
+	Source *ast.Source
+	Pos    syntax.Pos
+	Msg    string
+}
+
+// Error renders the diagnostic as "name:line:column: message".
+func (e *Error) Error() string {
+	var b strings.Builder
+	name := ""
+	line, col := 0, 0
+	if e.Source != nil {
+		name = e.Source.Name
+		line, col = e.Source.LineCol(e.Pos)
 	}
-	t.bound = true
+	b.WriteString(name)
+	if name == "" {
+		b.WriteString("template")
+	}
+	if line > 0 {
+		fmt.Fprintf(&b, ":%d", line)
+		if col > 0 {
+			fmt.Fprintf(&b, ":%d", col)
+		}
+	}
+	b.WriteString(": ")
+	b.WriteString(e.Msg)
+	return b.String()
+}
 
-	b := &binder{tree: t}
-	root := newScope(nil)
-	b.nodes(t.Root.Nodes, root)
+// Bind runs the lexical binding pass once over the assembled root and named
+// block bodies. It must happen before emission and after every parse (including
+// includes and extends), because only the assembled tree knows the full nesting
+// of loops and mixins. Blocks are bound in sorted name order so output stays
+// deterministic.
+func Bind(root *ast.List, blocks map[string]*ast.List) (err error) {
+	defer func() {
+		if e := recover(); e != nil {
+			switch v := e.(type) {
+			case *Error:
+				err = v
+			case error:
+				err = &Error{Msg: "internal compiler error: " + v.Error()}
+			default:
+				err = &Error{Msg: fmt.Sprintf("internal compiler error: %v", v)}
+			}
+		}
+	}()
 
-	// Block bodies live in t.block, not under t.Root, but are emitted by
-	// resolved block nodes; bind them in a fixed order so output stays deterministic.
-	names := make([]string, 0, len(t.block))
-	for name := range t.block {
+	b := &binder{}
+	rootScope := newScope(nil)
+	if root != nil {
+		b.nodes(root.Nodes, rootScope)
+	}
+
+	names := make([]string, 0, len(blocks))
+	for name := range blocks {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if blk := t.block[name]; blk != nil {
-			b.nodes(blk.Nodes, root)
+		if blk := blocks[name]; blk != nil {
+			b.nodes(blk.Nodes, rootScope)
 		}
 	}
+	return nil
+}
+
+// fail aborts the binding pass with a source-located diagnostic. Bind recovers
+// it and returns it as an error.
+func (b *binder) fail(owner *ast.Source, p syntax.Pos, format string, args ...interface{}) {
+	panic(&Error{Source: owner, Pos: p, Msg: fmt.Sprintf(format, args...)})
 }
 
 func (b *binder) nodes(ns []ast.Node, s *scope) {
@@ -174,10 +226,10 @@ func (b *binder) node(n ast.Node, s *scope) {
 		for i := range v.Spreads {
 			src := strings.TrimSpace(v.Spreads[i].Expr)
 			if src == "" {
-				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes is missing an expression")
+				b.fail(v.Origin(), v.Spreads[i].Pos, "&attributes is missing an expression")
 			}
 			if kind := expr.StaticSpreadNonMapKind(src); kind != "" {
-				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
+				b.fail(v.Origin(), v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
 			}
 			v.Spreads[i].Expr = b.expr(v.Origin(), src, s, v.Spreads[i].Pos)
 		}
@@ -219,7 +271,7 @@ func (b *binder) node(n ast.Node, s *scope) {
 		// scope; binding it again inside the mixin body would resolve it against
 		// the mixin parameters.
 	case *ast.Block, *ast.Text, *ast.Doctype, *ast.Filter:
-		// No inline expressions. Block bodies are bound through tree.block;
+		// No inline expressions. Block bodies are bound through the block table;
 		// filters were already evaluated at compile time during parsing.
 	}
 }
@@ -319,7 +371,7 @@ func (b *binder) nextCaseVar(s *scope) string {
 func (b *binder) expr(owner *ast.Source, src string, s *scope, p syntax.Pos) string {
 	out, err := expr.Translate(src, s)
 	if err != nil {
-		b.tree.failAt(owner, p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
+		b.fail(owner, p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
 	}
 	return out
 }
@@ -343,7 +395,7 @@ func (b *binder) bindInterpAttr(owner *ast.Source, src string, s *scope, p synta
 func (b *binder) parseAttrInterp(owner *ast.Source, src string, s *scope, p syntax.Pos) (*ast.AttrValue, bool) {
 	parts, hasInterp, ierr := parseQuotedAttrInterpolation(src)
 	if ierr != nil {
-		b.tree.failAt(owner, p+syntax.Pos(ierr.offset), "%s", ierr.msg)
+		b.fail(owner, p+syntax.Pos(ierr.offset), "%s", ierr.msg)
 	}
 	if !hasInterp {
 		return nil, false
@@ -358,7 +410,7 @@ func (b *binder) parseAttrInterp(owner *ast.Source, src string, s *scope, p synt
 		}
 		out, err := expr.Translate(part.expr, s)
 		if err != nil {
-			b.tree.failAt(owner, p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
+			b.fail(owner, p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
 		}
 		val.Parts = append(val.Parts, ast.AttrSegment{
 			Expr:    out,
@@ -380,7 +432,7 @@ func (b *binder) bindMergedInterp(owner *ast.Source, frags []string, positions [
 	for i, raw := range frags {
 		part := strings.TrimSpace(raw)
 		if part == "" {
-			b.tree.failAt(owner, p, "attribute merge: empty expression fragment")
+			b.fail(owner, p, "attribute merge: empty expression fragment")
 		}
 		if !ast.IsQuoteQuoted(part) {
 			continue
@@ -419,7 +471,7 @@ func (b *binder) bindMergedInterp(owner *ast.Source, frags []string, positions [
 		}
 		out, err := expr.Translate(part, s)
 		if err != nil {
-			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
+			b.fail(owner, p, "unsupported expression %q: %v", part, err)
 		}
 		val.Parts = append(val.Parts, ast.AttrSegment{Expr: out, Dynamic: true})
 	}
@@ -451,7 +503,7 @@ func (b *binder) mergedAttr(owner *ast.Source, parts []string, s *scope, p synta
 	for i, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			b.tree.failAt(owner, p, "attribute merge: empty expression fragment")
+			b.fail(owner, p, "attribute merge: empty expression fragment")
 		}
 		if v, ok := ast.AttrLiteral(part); ok {
 			literals[i] = v
@@ -460,7 +512,7 @@ func (b *binder) mergedAttr(owner *ast.Source, parts []string, s *scope, p synta
 		allLiteral = false
 		out, err := expr.Translate(part, s)
 		if err != nil {
-			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
+			b.fail(owner, p, "unsupported expression %q: %v", part, err)
 		}
 		translated[i] = out
 	}

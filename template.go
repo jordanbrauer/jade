@@ -119,7 +119,9 @@ func ParseFileFromFileSystem(fname string, hfs http.FileSystem) (str string, err
 func (t *tree) emit(b io.Writer) (err error) {
 	defer t.recover(&err)
 	t.lower()
-	t.bind()
+	if err := t.bind(); err != nil {
+		return err
+	}
 	t.finalize()
 	out, err := emit.Emit(t.Root, emitConfig(t.mode))
 	if err != nil {

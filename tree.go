@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jordanbrauer/jade/internal/ast"
+	"github.com/jordanbrauer/jade/internal/bind"
 	"github.com/jordanbrauer/jade/internal/loader"
 	"github.com/jordanbrauer/jade/internal/parser"
 	"github.com/jordanbrauer/jade/internal/syntax"
@@ -71,6 +72,25 @@ func convertParserError(err error) error {
 		return &Error{Name: pe.Name, Line: pe.Line, Col: pe.Col, Msg: pe.Msg, Err: pe.Err}
 	}
 	return err
+}
+
+// bind applies the internal lexical binding pass once per loaded tree and
+// converts its diagnostics to the public *Error contract. Loading resets the
+// guard so a reused tree binds its new parse again.
+func (t *tree) bind() error {
+	if t.bound {
+		return nil
+	}
+	t.bound = true
+	err := bind.Bind(t.Root, t.block)
+	if err == nil {
+		return nil
+	}
+	var be *bind.Error
+	if errors.As(err, &be) {
+		return t.diagnosticAt(be.Source, be.Pos, "%s", be.Msg)
+	}
+	return t.diagnostic(0, "%v", err)
 }
 
 // abort terminates processing with err. emit's recover turns it into the

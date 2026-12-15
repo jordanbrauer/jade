@@ -1,4 +1,4 @@
-package jade
+package bind
 
 import (
 	"fmt"

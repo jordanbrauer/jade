@@ -1,37 +1,44 @@
-package jade
+package jade_test
 
 import (
-	"bytes"
 	"testing"
+
+	"github.com/jordanbrauer/jade"
 )
 
-// TestBindAfterReparse guards the binding pass against a sticky "already
-// bound" flag: parsing a second template into the same tree must bind its
-// each/range nodes again instead of emitting the unbound fallback.
+// TestBindAfterReparse preserves the binder-reuse coverage through the public
+// compiler path: compiling two templates with different each bindings on the
+// same compiler and via package Parse must bind each loop rather than leaving
+// a sticky bound state behind.
 func TestBindAfterReparse(t *testing.T) {
-	tr := newTree("reparse")
-	l := newLoader(nil, OutputHTML, nil)
-	if err := tr.load(l, []byte("ul\n  each val in Items\n    li= val")); err != nil {
-		t.Fatalf("first parse: %v", err)
+	cases := []struct {
+		source string
+		want   string
+	}{
+		{
+			source: "ul\n  each val in Items\n    li= val",
+			want:   `<ul>{{ range $val := .Items }}<li>{{ $val }}</li>{{ end }}</ul>`,
+		},
+		{
+			source: "ul\n  each item in Items\n    li= item",
+			want:   `<ul>{{ range $item := .Items }}<li>{{ $item }}</li>{{ end }}</ul>`,
+		},
 	}
-	var first bytes.Buffer
-	if err := tr.emit(&first); err != nil {
-		t.Fatalf("first emit: %v", err)
-	}
-	const wantFirst = "<ul>{{ range $val := .Items }}<li>{{ $val }}</li>{{ end }}</ul>"
-	if got := first.String(); got != wantFirst {
-		t.Fatalf("first emit = %q, want %q", got, wantFirst)
-	}
-
-	if err := tr.load(l, []byte("ul\n  each item in Items\n    li= item")); err != nil {
-		t.Fatalf("second parse: %v", err)
-	}
-	var second bytes.Buffer
-	if err := tr.emit(&second); err != nil {
-		t.Fatalf("second emit: %v", err)
-	}
-	const wantSecond = "<ul>{{ range $item := .Items }}<li>{{ $item }}</li>{{ end }}</ul>"
-	if got := second.String(); got != wantSecond {
-		t.Fatalf("second emit = %q, want %q", got, wantSecond)
+	compiler := jade.New(nil)
+	for i, tc := range cases {
+		emitted, err := compiler.Compile("reparse.pug", []byte(tc.source))
+		if err != nil {
+			t.Fatalf("Compile %d: %v", i, err)
+		}
+		if emitted != tc.want {
+			t.Fatalf("Compile %d = %q, want %q", i, emitted, tc.want)
+		}
+		parsed, err := jade.Parse("reparse.pug", []byte(tc.source))
+		if err != nil {
+			t.Fatalf("Parse %d: %v", i, err)
+		}
+		if parsed != tc.want {
+			t.Fatalf("Parse %d = %q, want %q", i, parsed, tc.want)
+		}
 	}
 }
