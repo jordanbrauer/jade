@@ -59,6 +59,12 @@ func New(fsys fs.FS, opts ...Option) *Compiler
 // WithDir scopes template names and include resolution to a subtree of fsys.
 func WithDir(dir string) Option
 
+// WithFilter registers or replaces one server-side filter.
+func WithFilter(name string, filter Filter) Option
+
+// WithFilters copies a set of server-side filters onto the compiler.
+func WithFilters(filters map[string]Filter) Option
+
 // Compile compiles one template, resolving includes/extends through fsys.
 func (c *Compiler) Compile(name string, source []byte) (string, error)
 
@@ -539,6 +545,90 @@ The compiler passes them through and never evaluates client JavaScript:
   `jade_frontend_test.go` compiles it, parses the emitted source, renders it,
   and asserts every attribute name and decoded value.
 
+## Filters
+
+Pug filters (`:name`) run registered **server-side Go functions at template
+compile time**. They are not JavaScript, are never evaluated in the browser or
+by `html/template`, and they do not generate Go code.
+
+```pug
+div#readme
+  :markdown
+    # Title
+
+    A **bold** paragraph.
+```
+
+A filter block may be written inline (`:markdown **bold**`) or indented below
+the filter line. The body is dedented by its common indentation (preserving
+relative indentation such as nested Markdown lists); optional raw arguments
+from `:name(args)` and a subfilter name from `:name:sub(args)` are passed to
+the registered filter.
+
+The built-in `:markdown` filter renders CommonMark to HTML with
+[`github.com/yuin/goldmark`](https://github.com/yuin/goldmark) in its default
+safe mode: raw HTML in the Markdown source is omitted rather than passed
+through. `:markdown` accepts no arguments or subfilters.
+
+Filter output is trusted compile-time HTML (`template.HTML`) inserted through
+`safeHTML`:
+
+```html
+{{ safeHTML ("<h1>Title</h1>\n") }}
+```
+
+That means the output renders as markup (merge `RuntimeFuncMap()` as usual) but
+is never re-parsed as template source, so `{{ ... }}` inside Markdown stays
+literal data. No JavaScript execution or Go code generation is involved.
+
+### Filter registry
+
+The registry is per-`Compiler` and has no mutable global state. Every compiler
+starts with the built-in `:markdown` filter; `New(nil)` still uses the OS
+filesystem and the built-in registry. Package-level `Parse`/`Preprocess` use
+the built-in registry and cannot be mutated globally.
+
+```go
+type FilterInput struct {
+	Body      string // dedented inline or block body
+	Args      string // raw text inside optional `:name(args)` parentheses
+	Subfilter string // name from optional `:name:sub(...)`
+}
+
+// Filter returns trusted HTML rendered at compile time.
+type Filter func(FilterInput) (template.HTML, error)
+
+func WithFilter(name string, filter Filter) Option
+
+func WithFilters(filters map[string]Filter) Option
+```
+
+```go
+compiler := jade.New(fsys,
+	jade.WithFilter("badge", func(in jade.FilterInput) (template.HTML, error) {
+		return template.HTML("<span class=\"badge\">" + strings.ToUpper(in.Body) + "</span>"), nil
+	}),
+)
+```
+
+- `WithFilter` registers or replaces one name; `WithFilters` copies a map of
+  them. Empty names and nil filters are ignored.
+- The registration is copied into the compiler at construction, so later map
+  mutations do not leak. Filters are shared with included/extended templates
+  compiled by that compiler and are isolated from other compilers.
+- A filter that returns an error (or panics) fails compilation with a
+  source-located `*jade.Error` at the filter statement and no emitted source;
+  a filter error is preserved as the diagnostic's `Err` cause.
+- Unknown filter names fail with a source-located `*jade.Error` naming the
+  filter; they never render silently.
+- `:go` remains reserved and rejected with the decision-7 diagnostic even if a
+  filter is registered under that name. Go code generation is retired and no
+  JavaScript is executed.
+
+The executable fixtures are `testdata/matrix/filter-markdown.pug` (the filters
+row in PLAN.md §4.4) and `testdata/unsupported/filter-unknown.pug`
+(unknown-filter diagnostic), backed by `jade_filter_test.go`.
+
 ## Includes and extends
 
 Include resolution is implemented over `io/fs`:
@@ -548,8 +638,9 @@ Include resolution is implemented over `io/fs`:
   `<path>.jade` (decision-12);
 - `.js`, `.css`, `.tpl`, and `.md` includes are inlined verbatim; other
   extensions are rejected with a diagnostic;
-- filters are not supported in v1; `:go` is retired with codegen, and other
-  filters (including `:markdown`) are diagnosed;
+- filters are server-side Go run at compile time: `:markdown` is built in,
+  unknown filters are source-located diagnostics, and `:go` is retired with
+  codegen (see [Filters](#filters));
 - missing files, include cycles, and `extends` cycles are source-located
   diagnostics. A missing file's `Err` wraps the underlying `fs` error (for
   example `fs.ErrNotExist`); a cycle diagnostic names the resolved path chain;
@@ -584,7 +675,11 @@ Every positive-path test that emits source parses it with stdlib
 compile returns no source. The fixture tests under `testdata/` add the full Pug
 subset, frontend attribute, attribute-spread and expression coverage;
 `jade_attr_spread_test.go` covers spread merge/escaping/boolean semantics and
-compile-time/runtime diagnostics; see `README.md` for the fixture command.
+compile-time/runtime diagnostics; `jade_filter_test.go` covers the built-in
+`:markdown` filter, per-compiler registry (`WithFilter`/`WithFilters`),
+unknown-filter and filter-error diagnostics, the retired `:go` filter, and the
+no-JavaScript/no-template-reevaluation boundary. See `README.md` for the
+fixture command.
 
 ## Consumer responsibilities
 

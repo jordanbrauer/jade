@@ -393,4 +393,5 @@ const (
 	nodeBlock
 	nodeCase
 	nodeMixinBlock
+	nodeFilter
 )

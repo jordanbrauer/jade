@@ -40,7 +40,7 @@ func TestBindAfterReparse(t *testing.T) {
 // every node type must have a name and the last index must equal the name
 // string's length, or String() panics for the newest node type.
 func TestNodeTypeString(t *testing.T) {
-	for nt := nodeText; nt <= nodeMixinBlock; nt++ {
+	for nt := nodeText; nt <= nodeFilter; nt++ {
 		got := nt.String()
 		if strings.HasPrefix(got, "NodeType(") {
 			t.Errorf("nodeType(%d).String() = %q, want a name", nt, got)
@@ -48,6 +48,9 @@ func TestNodeTypeString(t *testing.T) {
 	}
 	if got, want := nodeMixinBlock.String(), "NodeMixinBlock"; got != want {
 		t.Errorf("nodeMixinBlock.String() = %q, want %q", got, want)
+	}
+	if got, want := nodeFilter.String(), "NodeFilter"; got != want {
+		t.Errorf("nodeFilter.String() = %q, want %q", got, want)
 	}
 	if got, want := int(_NodeType_index[len(_NodeType_index)-1]), len(_NodeType_name); got != want {
 		t.Errorf("last node-type index = %d, want the name length %d", got, want)

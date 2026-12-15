@@ -193,8 +193,9 @@ func TestCompilerFilesystemIsAuthoritative(t *testing.T) {
 
 // TestCompilerDiagnostics pins decision-17 and decision-13 on the compiler
 // path: missing includes, include cycles, extends cycles, unsupported raw
-// extensions and filters all fail with a source-located *jade.Error, and a
-// failed compile returns no template source.
+// extensions and unsupported filters (unknown names and retired :go) all fail
+// with a source-located *jade.Error, and a failed compile returns no template
+// source.
 func TestCompilerDiagnostics(t *testing.T) {
 	fsys := fixtureFS(t)
 	c := jade.New(fsys)
@@ -233,10 +234,11 @@ func TestCompilerDiagnostics(t *testing.T) {
 			wantMsg:  `include "data.json": file extension ".json" is not supported`,
 		},
 		{
-			// decision-17: no filters ship in v1.
-			name:     "unsupported/filter-markdown.pug",
-			wantLine: 1,
-			wantMsg:  "filter :markdown is not supported",
+			// Filters run registered server-side Go code; an unregistered name
+			// is a source-located diagnostic.
+			name:     "unsupported/filter-unknown.pug",
+			wantLine: 2,
+			wantMsg:  "unknown filter :bogus",
 		},
 		{
 			name:     "unsupported/go-filter.pug",

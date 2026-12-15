@@ -399,6 +399,24 @@ var supportMatrixEvidence = []matrixEvidence{
 		notEmitted:  []string{"An omitted comment for template writers."},
 	},
 	{
+		// :markdown runs the built-in server-side goldmark filter at compile
+		// time. Its output is trusted HTML rendered as markup; raw HTML in the
+		// Markdown source is omitted (safe mode), so no script executes, and
+		// template actions in the Markdown body stay literal data.
+		feature: featureFilters,
+		fixture: "matrix/filter-markdown.pug",
+		data:    matrixData(),
+		want: []string{
+			`<div id="markdown"><h1>Page title</h1>`,
+			`<p>A <strong>bold</strong> and <em>em</em> paragraph with <code>code</code>.</p>`,
+			`<li>one</li>`,
+			`<li>two</li>`,
+			`<p>Literal template text: <code>{{ Value }}</code> stays literal.</p>`,
+		},
+		wantEmitted: []string{"raw HTML omitted"},
+		notEmitted:  []string{"<script", "window.pwned", "javascript:", "function", "=>"},
+	},
+	{
 		feature: featureRawHTML,
 		fixture: "matrix/supported.pug",
 		data:    matrixData(),

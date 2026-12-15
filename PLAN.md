@@ -352,7 +352,7 @@ Lua L2/L3 work) that will add it.
 | raw HTML lines | yes | pass-through |
 | `script.` / `style.` blocks | yes | raw client JS/CSS; `#{}`/`=` use the html/template context |
 | `doctype xml` / XML output | deferred | m-6 TASK-17; source-located diagnostic |
-| filters (`:markdown`, etc.) | deferred | m-6 TASK-16; source-located diagnostic |
+| filters (`:markdown`, etc.) | restricted | `:markdown` renders block/inline Markdown to trusted HTML at compile time through the per-compiler Go filter registry (`jade.WithFilter`), emitted via `safeHTML`; other filter names are source-located diagnostics |
 | `:go` filter | rejected | retired with codegen (decision-7); m-6 TASK-16 keeps it retired; source-located diagnostic |
 
 Every row is enforced by `jade_matrix_test.go`: it parses this table, then
@@ -374,6 +374,10 @@ semantics.
   marks the value trusted (decision-14). In `script`/`style` and attribute
   contexts html/template still applies its JS/CSS/attribute escaping. Keep
   `template.JS` values and use `#{}` for trusted JSON in a script block.
+- **Filters:** filters run registered Go code at compile time, never
+  JavaScript. `:markdown` output is trusted server-generated HTML emitted via
+  `safeHTML`; its body is never re-parsed as template source, unknown filters
+  fail with a source-located diagnostic, and `:go` stays retired (decision-7).
 - **Attribute spread:** `&attributes(expr)` expects a Go map with string keys;
   `true` renders `name="name"`, `false`/`nil` omit, and values follow
   `html/template`'s attribute classification (HTML escaping, URL filtering and

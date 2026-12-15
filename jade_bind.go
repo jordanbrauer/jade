@@ -197,8 +197,9 @@ func (b *binder) node(n node, s *scope) {
 		// The caller block content was bound once by b.mixin in the caller's
 		// scope; binding it again inside the mixin body would resolve it against
 		// the mixin parameters.
-	case *blockNode, *textNode, *doctypeNode:
-		// No inline expressions. Block bodies are bound through tree.block.
+	case *blockNode, *textNode, *doctypeNode, *filterNode:
+		// No inline expressions. Block bodies are bound through tree.block;
+		// filters were already evaluated at compile time during parsing.
 	}
 }
 

@@ -27,7 +27,7 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | decision-14 | Explicit unescaped-output escape hatch | accepted | D3/§4.3 | TASK-4 |
 | decision-15 | Preserve HTMX/Alpine/Tailwind attributes verbatim | accepted | D15 | TASK-6, TASK-9 |
 | decision-16 | B is explicit Go-expression subset; A default | superseded by decision-18 | D2/D13 | TASK-8, TASK-21 |
-| decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5 |
+| decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5, TASK-16 |
 | decision-18 | One expression language: Go expressions; remove A and dialect configuration | accepted | D2/D13 (supersedes decision-2, decision-16) | TASK-21 |
 
 ## Open decisions for grooming
@@ -52,12 +52,16 @@ No fork compiler task is currently gated by a proposed decision.
   decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
   `Preprocess`, `New` and `Compile` always translate the documented Go
   expression subset, and fixtures/docs use that one syntax.
-- **Deferred Pug gaps:** m-6 TASK-15..TASK-20 are the deliberately deferred
-  constructs. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks) and
-  TASK-14 (rest mixin parameters) shipped and their matrix rows are `yes`. TASK-4 owns the v1 matrix and
-  decision-14 coverage; the matrix is machine-checked by `jade_matrix_test.go`,
-  and every deferred/rejected row has a source-located diagnostic fixture tied
-  to its deferred task (m-6, or m-7 for Lua L2/L3).
+- **Deferred Pug gaps:** m-6 TASK-17..TASK-20 remain deliberately deferred
+  constructs. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks),
+  TASK-14 (rest mixin parameters), TASK-15 (attribute spread) and TASK-16
+  (server-side filter registry and `:markdown`) shipped; their matrix rows are
+  `yes`/`restricted` with execution evidence. TASK-16 narrows decision-17's v1
+  filter restriction for `:markdown`, while unknown filters and `:go` remain
+  rejected/diagnosed. TASK-4 owns the v1 matrix and decision-14 coverage; the
+  matrix is machine-checked by `jade_matrix_test.go`, and every
+  deferred/rejected row has a source-located diagnostic fixture tied to its
+  deferred task (m-6, or m-7 for Lua L2/L3).
 - **Canonical extension:** decision-12 makes `.pug` canonical. README, PLAN,
   integration docs and task ACs must use `.pug` first and `.jade` as an alias;
   upstream `.jade` fixtures remain compatibility coverage.

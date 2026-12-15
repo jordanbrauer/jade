@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"html/template"
 	"io"
 	"regexp"
 	"strconv"
@@ -1019,4 +1020,41 @@ func (d *doctypeNode) tree() *tree {
 }
 func (d *doctypeNode) Copy() node {
 	return &doctypeNode{tr: d.tr, nodeType: nodeDoctype, pos: d.pos, doctype: d.doctype}
+}
+
+//
+//
+
+// filterNode is one Pug filter block evaluated at compile time by a registered
+// server-side Go filter. HTML is the filter's trusted result; emission wraps it
+// in safeHTML so it renders as markup without re-parsing it as template source
+// or executing any JavaScript.
+type filterNode struct {
+	nodeType
+	pos
+	tr   *tree
+	Name string
+	HTML template.HTML
+}
+
+func (t *tree) newFilter(pos pos, name string, html template.HTML) *filterNode {
+	return &filterNode{tr: t, nodeType: nodeFilter, pos: pos, Name: name, HTML: html}
+}
+
+func (f *filterNode) tree() *tree {
+	return f.tr
+}
+
+func (f *filterNode) String() string {
+	var b bytes.Buffer
+	f.WriteIn(&b)
+	return b.String()
+}
+
+func (f *filterNode) WriteIn(b io.Writer) {
+	fmt.Fprintf(b, code__unescaped, strconv.Quote(string(f.HTML)))
+}
+
+func (f *filterNode) Copy() node {
+	return &filterNode{tr: f.tr, nodeType: nodeFilter, pos: f.pos, Name: f.Name, HTML: f.HTML}
 }

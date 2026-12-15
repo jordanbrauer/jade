@@ -18,8 +18,9 @@ import (
 // A Compiler holds no per-compile state, so one value is safe for concurrent
 // use.
 type Compiler struct {
-	fsys fs.FS
-	dir  string
+	fsys    fs.FS
+	dir     string
+	filters map[string]Filter
 }
 
 // Option configures a Compiler.
@@ -54,7 +55,7 @@ func (h httpFileSystem) Open(name string) (fs.File, error) {
 // filesystem. A nil filesystem falls back to the OS filesystem, matching the
 // package-level Parse API.
 func New(fsys fs.FS, opts ...Option) *Compiler {
-	c := &Compiler{fsys: fsys, dir: "."}
+	c := &Compiler{fsys: fsys, dir: ".", filters: defaultFilterRegistry()}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(c)
@@ -69,6 +70,9 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
 	t := newTree(c.path(name))
 	t.fsys = c.fsys
+	if c.filters != nil {
+		t.filters = c.filters
+	}
 	return compileTree(t, source)
 }
 

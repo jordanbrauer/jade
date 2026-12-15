@@ -2,9 +2,9 @@
 
 **Status:** early fork. Fork hygiene, the scope/binding pass, the executable
 fixture harness, source-located diagnostics, the FS-aware compiler, frontend
-attribute preservation, the Go expression language, and the decision-14
-trusted-output markers are implemented. Not yet production-ready and not yet
-tagged for consumer adoption.
+attribute preservation, the Go expression language, the decision-14
+trusted-output markers, and the server-side filter registry are implemented.
+Not yet production-ready and not yet tagged for consumer adoption.
 
 `jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
 that compiles a documented **Pug-shaped** template syntax to Go
@@ -34,6 +34,9 @@ Pug-shaped source  ->  html/template source  ->  HTML
   escapes values with boolean and non-map diagnostics.
 - An explicit trusted-output escape hatch: `!{}` and `!=` call `safeHTML`
   (decision-14), while `#{}` and `=` stay contextually escaped.
+- Server-side filters: registered Go filters run at compile time; `:markdown`
+  renders CommonMark to trusted HTML, unknown filters fail with source-located
+  diagnostics, and `:go` remains retired.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
   caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
 - A standalone library any Go program can consume through a thin adapter.
@@ -119,14 +122,38 @@ var preprocess Preprocessor = compiler.Preprocess
 `Compile` and `Preprocess` return the same source. Extensionless paths prefer
 `.pug` (canonical) and then the `.jade` alias. `.pug`/`.jade` includes are
 compiled and composed; `.js`, `.css`, `.tpl` and `.md` includes are copied
-verbatim; other extensions and every filter are diagnostics. Missing includes,
-include cycles and `extends` cycles fail with the file, line and column, and a
-failed compile returns no template source.
+verbatim; other extensions are diagnostics. Missing includes, include cycles
+and `extends` cycles fail with the file, line and column, and a failed compile
+returns no template source.
 
 Every `.pug`/`.jade` file is an ordinary template: there is no page or include
 marker, so the caller decides which compiled template to render (decision-11).
 The package-level `jade.Preprocess(name, source)` and `jade.Parse` keep working
 without a compiler; relative includes then read through the OS filesystem.
+
+### Server-side filters
+
+Pug filters (`:name`) run Go code at compile time, not JavaScript. `:markdown`
+is built in and renders inline or indented CommonMark blocks to trusted HTML
+through `safeHTML`; Markdown output is not re-parsed as template source. The
+filter registry is per-compiler and extensible without mutable global state:
+
+```go
+compiler := jade.New(viewsFS,
+	jade.WithFilter("badge", func(in jade.FilterInput) (template.HTML, error) {
+		return template.HTML("<span class=\"badge\">" + strings.ToUpper(in.Body) + "</span>"), nil
+	}),
+)
+```
+
+`WithFilter` registers or replaces one filter and `WithFilters` copies a map of
+them. Registered filters receive the dedented body plus raw `Args` and
+`Subfilter` text from `:name:sub(args)`. Filter errors and unknown filter names
+are source-located `*jade.Error` diagnostics and return no template source.
+`:go` remains rejected with Go code generation retired (decision-7). Merge
+`jade.RuntimeFuncMap()` before parsing emitted source because filter output is
+emitted through `safeHTML`. See
+[`docs/compiler-api.md`](docs/compiler-api.md#filters) for the full contract.
 
 ### Trusted output (`!{}` and `!=`)
 

@@ -108,25 +108,43 @@ func (t *tree) hub(token item) (n node) {
 	}
 }
 
+// parseFilter consumes a filter statement, gathers its optional subfilter,
+// raw arguments and body, and runs the registered server-side Go filter at
+// compile time. The filter's trusted HTML is stored in a filter node and
+// emitted through safeHTML. `:go` is always rejected because code generation is
+// retired (decision-7); an unknown filter is a source-located diagnostic.
 func (t *tree) parseFilter(tk item) node {
+	var in FilterInput
 Loop:
 	for {
-		switch token := t.nextNonSpace(); token.typ {
-		case itemFilterSubf, itemFilterArgs, itemFilterText:
-			// Consume the filter arguments and body. No filter implementation
-			// is wired yet; :go is rejected below and markdown is future work.
+		token := t.nextNonSpace()
+		switch token.typ {
+		case itemFilterSubf:
+			in.Subfilter = token.val
+		case itemFilterArgs:
+			in.Args = token.val
+		case itemFilterText:
+			in.Body = dedentFilterBody(token.val)
+			break Loop
+		case itemError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
 		default:
+			t.backup()
 			break Loop
 		}
 	}
-	t.backup()
-	switch tk.val {
-	case "go":
+	if tk.val == "go" {
 		t.errorfAt(tk, ":go filter is not supported; Go code generation is retired")
-	default:
-		t.errorfAt(tk, "filter :%s is not supported", tk.val)
 	}
-	return t.newList(tk.pos) // for return nothing
+	filter, ok := t.filters[tk.val]
+	if !ok || filter == nil {
+		t.errorfAt(tk, "unknown filter :%s; register a server-side filter with jade.WithFilter", tk.val)
+	}
+	html, err := invokeFilter(filter, in)
+	if err != nil {
+		t.errorfAtCause(tk, err, "filter :%s: %v", tk.val, err)
+	}
+	return t.newFilter(tk.pos, tk.val, html)
 }
 
 func (t *tree) parseTag(tk item) node {
@@ -682,6 +700,9 @@ func (t *tree) parseSubFile(tk item) *listNode {
 	incTree.block = t.block
 	incTree.mixin = t.mixin
 	incTree.fsys = t.fsys
+	if t.filters != nil {
+		incTree.filters = t.filters
+	}
 	incTree.stack = append(append([]string(nil), t.stack...), resolved)
 	// An include inside a mixin definition is part of that definition's body,
 	// so a bare `block` in the included file is the mixin block placeholder.
