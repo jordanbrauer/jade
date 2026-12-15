@@ -6,8 +6,17 @@ import (
 	"html"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 )
+
+// attrSpread is one Pug `&attributes(expr)` suffix on a tag. Expr is the raw
+// expression source while parsing and the translated template expression after
+// binding; Pos points at the `&` so diagnostics locate the spread.
+type attrSpread struct {
+	Expr string
+	Pos  pos
+}
 
 type tagNode struct {
 	nodeType
@@ -22,8 +31,12 @@ type tagNode struct {
 	// fragment separately; a string containing ` " " ` is then never mistaken
 	// for a merge boundary.
 	AttrFrags [][]string
-	TagName   string
-	tagType   itemType
+	// Spreads lists `&attributes(...)` suffixes in source order. Each is a map
+	// spread; the binder translates them in scope and the emitter merges them
+	// with shorthand/static class and id values.
+	Spreads []attrSpread
+	TagName string
+	tagType itemType
 }
 
 func (t *tree) newTag(pos pos, name string, tagType itemType) *tagNode {
@@ -144,7 +157,60 @@ func (l *tagNode) WriteIn(b io.Writer) {
 	)
 	l.ifAttrArgBollean()
 
-	if len(l.AttrName) > 0 {
+	hasSpread := len(l.Spreads) > 0
+	if hasSpread {
+		// With a spread, every attribute is handed to the helper in source
+		// order so Pug merge rules (class joins, id and other keys
+		// last-write-wins) can resolve collisions at execution time without
+		// emitting duplicate HTML attributes. Each entry carries its value and
+		// mode: static quoted literals stay opaque ("lit" escaped or "raw" for
+		// !=), dynamic != values keep html/template's trusted-HTML attribute
+		// handling ("unesc"), and ordinary dynamic values use the dynamic path.
+		fmt.Fprint(attr, tag__arg_bgn)
+		var baseArgs []string
+		for k, name := range l.AttrName {
+			code := l.AttrCode[k]
+			expr := ""
+			mode := "dynamic"
+			if isQuoteQuoted(code) {
+				if val, ok := attrLiteral(code); ok {
+					expr = strconv.Quote(val)
+					if l.AttrUesc[k] {
+						mode = "raw"
+					} else {
+						mode = "lit"
+					}
+				}
+			}
+			if expr == "" {
+				if l.AttrUesc[k] {
+					mode = "unesc"
+				}
+				if name == "class" || name == "id" {
+					// Class/id values are consumed by the helper's merge rules,
+					// which handle scalar types and false/nil directly.
+					expr = strings.TrimSpace(code)
+				} else {
+					// Existing dynamic attributes use html/template's print
+					// formatting; keep that shape so values of any scalar type
+					// reach the helper as strings for attribute escaping.
+					expr = "(print " + strings.TrimSpace(code) + ")"
+				}
+			}
+			baseArgs = append(baseArgs, strconv.Quote(name), expr, strconv.Quote(mode))
+		}
+		baseList := "(list"
+		if len(baseArgs) > 0 {
+			baseList += " " + strings.Join(baseArgs, " ")
+		}
+		baseList += ")"
+		args := []string{baseList}
+		for _, spread := range l.Spreads {
+			args = append(args, spread.Expr)
+		}
+		fmt.Fprintf(attr, "{{ spreadAttrs %s }}", strings.Join(args, " "))
+		fmt.Fprint(attr, tag__arg_end)
+	} else if len(l.AttrName) > 0 {
 		fmt.Fprint(attr, tag__arg_bgn)
 		for k, name := range l.AttrName {
 			// A quoted value is a client-side string, not an expression, so a
@@ -195,6 +261,7 @@ func (l *tagNode) CopyTag() *tagNode {
 	for i := range l.AttrFrags {
 		n.AttrFrags[i] = append([]string(nil), l.AttrFrags[i]...)
 	}
+	n.Spreads = append([]attrSpread(nil), l.Spreads...)
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
 	}

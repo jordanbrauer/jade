@@ -291,9 +291,11 @@ pattern.
 - Function calls use the caller's `template.FuncMap`; a bare identifier is
   always a data field, never an implicit function.
 - The helper surface is `jade.RuntimeFuncMap()` (`safeHTML`, `add`, `sub`,
-  `mul`, `div`, `mod`, `neg`, `pos`, `ternary`, `list`), documented in
-  [`docs/compiler-api.md`](docs/compiler-api.md#expressions). `list` builds the
-  template-data slice bound to a rest mixin parameter.
+  `mul`, `div`, `mod`, `neg`, `pos`, `ternary`, `list`, `spreadAttrs`),
+  documented in [`docs/compiler-api.md`](docs/compiler-api.md#expressions).
+  `list` builds the template-data slice bound to a rest mixin parameter and
+  carries tag attributes into `spreadAttrs`, which merges and renders
+  `&attributes(...)` spreads.
 - No JavaScript expression is translated: object/array literals, closures,
   statements and JS operators are outside the subset and diagnosed.
 - Unescaped output is explicit, never a default: `!{expr}` and `!= expr`
@@ -323,7 +325,7 @@ Lua L2/L3 work) that will add it.
 | literal attributes | yes | quoted strings and literal booleans; space separation works when the next token starts a new `name=` attribute, but a bare boolean may follow only a quoted literal value |
 | attribute expressions | yes | `a(href=URL)`, `input(value=Name)` |
 | conditional boolean attributes | restricted | literal `checked` / `checked=false` toggles presence; a dynamic expression renders its string value (`checked="true"`), not a conditional attribute |
-| attribute spread `&attributes(...)` | deferred | m-6 TASK-15; source-located diagnostic |
+| attribute spread `&attributes(...)` | yes | map with string keys; `class` merges with spaces and `id` is last-write-wins (spread overrides tag, later spread overrides earlier; false/nil removes); booleans render `name="name"` for true and omit false/nil; values are attribute-escaped and URL-safe; statically non-map literals are compile diagnostics and dynamic non-map values are `spreadAttrs` execution errors |
 | plain text and piped text | yes | |
 | interpolation `#{expr}` | yes | escaped by html/template |
 | tag interpolation `#[tag]` | yes | inline tags inside text blocks |
@@ -372,6 +374,13 @@ semantics.
   marks the value trusted (decision-14). In `script`/`style` and attribute
   contexts html/template still applies its JS/CSS/attribute escaping. Keep
   `template.JS` values and use `#{}` for trusted JSON in a script block.
+- **Attribute spread:** `&attributes(expr)` expects a Go map with string keys;
+  `true` renders `name="name"`, `false`/`nil` omit, and values follow
+  `html/template`'s attribute classification (HTML escaping, URL filtering and
+  normalization, `on*` JS escaping, `style` CSS filtering, `srcset` filtering;
+  trusted `template.URL`/`CSS`/`JS`/`Srcset` values bypass their filters).
+  `class` merges with spaces, while `id` and other duplicate keys are
+  last-write-wins (spread overrides tag, later spread overrides earlier).
 - **Truthiness:** Go template truthiness, not JavaScript truthiness.
 - **Iteration order:** Go map iteration is randomised; templates that need
   deterministic output must range over slices or sorted keys.
@@ -754,7 +763,7 @@ without that evidence.
 | Amber parity tests | translation cases that overlap with Amber produce equivalent HTML |
 | Integration tests | `hex/view/jade`, `hex/site/render`, a loop-bearing theme |
 | Fuzz tests | no panic/invalid output on arbitrary input |
-| Diagnostics tests | unsupported JS/while/`&attributes` fail with file:line |
+| Diagnostics tests | unsupported JS/while and malformed or non-map `&attributes` fail with file:line |
 
 The golden tests are necessary but not sufficient. Every supported feature
 must have an execution test. That is the direct lesson from upstream: text

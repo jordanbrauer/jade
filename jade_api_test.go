@@ -315,7 +315,7 @@ func TestPublicAPIErrors(t *testing.T) {
 // fresh-map guarantee, and merging app funcs without leaking them into another
 // caller's map.
 func TestPublicAPIRuntimeFuncMap(t *testing.T) {
-	names := []string{"safeHTML", "add", "sub", "mul", "div", "mod", "neg", "pos", "ternary", "list"}
+	names := []string{"safeHTML", "add", "sub", "mul", "div", "mod", "neg", "pos", "ternary", "list", "spreadAttrs"}
 	funcs := jade.RuntimeFuncMap()
 	for _, name := range names {
 		if funcs[name] == nil {

@@ -29,6 +29,9 @@ Pug-shaped source  ->  html/template source  ->  HTML
 - Canonical extension `.pug`; `.jade` remains a compatibility alias
   (decision-12).
 - A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
+- Attribute spread: `&attributes(map)` emits map entries as attributes, merges
+  `class` with spaces, resolves `id`/duplicate conflicts last-write-wins, and
+  escapes values with boolean and non-map diagnostics.
 - An explicit trusted-output escape hatch: `!{}` and `!=` call `safeHTML`
   (decision-14), while `#{}` and `=` stay contextually escaped.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
@@ -192,6 +195,21 @@ tmpl, err = tmpl.Parse(compiled)
 
 See [`docs/compiler-api.md`](docs/compiler-api.md#expressions) for the
 translation table, `RuntimeFuncMap` contract and unsupported expressions.
+
+Attribute spread uses the same expression language and a Go map with string
+keys; the emitted source needs `spreadAttrs` and `list` from
+`jade.RuntimeFuncMap()`:
+
+```pug
+div.foo(data-bar="foo")&attributes(Attrs)
+```
+
+`class` values join with spaces, a spread `id` overrides the tag id (later
+spreads win; false/nil removes it), `true` renders `name="name"`, false/nil
+omits, and values are attribute-escaped with unsafe URL schemes defanged.
+Statically non-map literals fail compilation; dynamic non-map values fail
+execution through `spreadAttrs`. See
+[`docs/compiler-api.md`](docs/compiler-api.md#attributes) for the full rules.
 
 ### Diagnostics
 

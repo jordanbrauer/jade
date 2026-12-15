@@ -1,0 +1,17 @@
+//- Executable evidence for the PLAN.md §4.4 attribute spread row. A map spread
+//- emits attributes, merges class with shorthand and expression classes, lets
+//- a spread id override the tag id, escapes attribute values, toggles booleans,
+//- and executes entirely on the server; no JavaScript is generated.
+div#spread-basic(data-bar="foo")&attributes(Attrs)
+div#spread-class.base(class=BaseClass)&attributes(SpreadClasses)
+div#spread-id-shorthand&attributes(SpreadIDAttrs)
+div#spread-id-override(id=BaseID)&attributes(SpreadIDAttrs)&attributes(SpreadOtherIDAttrs)
+div#spread-id-remove&attributes(RemoveIDAttrs)
+div#spread-empty.foo&attributes(EmptyAttrs)
+ul#spread-loop
+  each item in SpreadItems
+    li&attributes(item)
+mixin tile(attrs)
+  section.tile&attributes(attrs)
+#spread-mixin
+  +tile(Attrs)

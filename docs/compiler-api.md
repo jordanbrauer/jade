@@ -29,10 +29,11 @@ func SafeHTML(v any) template.HTML
 
 // RuntimeFuncMap returns the compiler helpers emitted source relies on. It
 // includes safeHTML (needed by templates that use !{} or !=), the expression
-// helpers (add, sub, mul, div, mod, neg, pos, ternary), and list (which builds
-// the template-data slice for rest mixin parameters), as a fresh
-// template.FuncMap for the caller to merge with app funcs before parsing
-// emitted source.
+// helpers (add, sub, mul, div, mod, neg, pos, ternary), list (which builds the
+// template-data slice for rest mixin parameters and the base-attribute list for
+// attribute spread), and spreadAttrs (which merges and renders &attributes
+// spreads), as a fresh template.FuncMap for the caller to merge with app funcs
+// before parsing emitted source.
 func RuntimeFuncMap() template.FuncMap
 ```
 
@@ -159,7 +160,7 @@ Emitted source needs the compiler helpers registered before it is parsed:
 
 ```go
 tmpl := template.New(name).
-    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary, list
+    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary, list, spreadAttrs
     Funcs(appFuncs)               // Upper, button_class, ...
 
 tmpl, err := tmpl.Parse(compiled)
@@ -171,7 +172,9 @@ Comparisons and boolean logic use the `html/template` built-ins (`eq`, `ne`,
 `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`), and bracket access uses the
 built-ins `index` and `slice`, so those are not duplicated in the map. `list`
 builds the template-data slice bound to a rest mixin parameter (`list` with no
-arguments is an empty slice).
+arguments is an empty slice) and passes base tag attributes to `spreadAttrs`.
+`spreadAttrs` merges and renders `&attributes(...)` spreads as documented under
+Attributes.
 
 ### Attributes
 
@@ -189,6 +192,59 @@ emission. Each merged fragment is translated: an all-literal merge stays one
 literal (`div.foo.bar` -> `class="foo bar"`), while an expression fragment is
 joined with the `print` built-in (`div.foo(class=Base)` ->
 `class="{{ print (print "foo" " " .Base) }}"`).
+
+#### Attribute spread (`&attributes(...)`)
+
+`&attributes(expr)` spreads a Go map onto the tag using the single Go
+expression language:
+
+```pug
+div.foo(data-bar="foo")&attributes(Attrs)
+```
+
+The expression must evaluate to a Go map with string keys (`map[string]string`,
+`map[string]any`, `map[string]bool`, named string key types, and so on). A
+typed nil map is an empty spread. Values follow Pug attribute rules:
+
+- `class` values from the tag's shorthand/explicit attributes come first,
+  followed by spread class values in spread order, joined with a single space;
+  a string slice value is flattened and false/nil/empty elements contribute
+  nothing.
+- A spread `id` overrides the tag's own id; a later spread id overrides an
+  earlier one, and a false or nil spread id removes the id. Other duplicate
+  attribute names are last-write-wins, so no duplicate HTML attribute is
+  emitted.
+- A boolean `true` renders boolean-style as `name="name"` (matching literal Pug
+  booleans such as `checked`), while `false` and `nil` omit the attribute.
+- Strings, numbers and string-like values are escaped in HTML attribute
+  context using the same `html/template` attribute classification as a dynamic
+  attribute: URL-bearing attributes (including `data-*` and namespaced forms
+  such as `xlink:href`, plus the `src`/`uri`/`url` name heuristics) are
+  scheme-filtered and URL-normalized (an unsafe `javascript:` becomes
+  `#ZgotmplZ`), `on*` handlers are JS-string/JSON-escaped so data cannot become
+  executable statements, `style` goes through `html/template`'s conservative
+  CSS value filter (`ZgotmplZ` on rejection), and `srcset` is filtered per
+  candidate. `template.URL`, `template.CSS`, `template.JS` and
+  `template.Srcset` values are explicitly trusted by the app. Static quoted
+  attribute literals on the tag stay opaque/verbatim as documented above.
+- The output is deterministic with no JavaScript: class first, then id, then the
+  remaining attributes sorted by name. Spread expressions resolve `each` and
+  mixin bindings like any other expression. The tag's own attributes keep their
+  existing modes when a spread is present: quoted literals stay opaque,
+  dynamic `!=` values keep html/template's trusted-HTML attribute handling, and
+  static `!=` class/id literals stay raw.
+
+A statically non-map value (a string, number, bool or nil literal, or a scalar
+arithmetic/comparison expression) is a compile-time `*jade.Error` diagnostic
+with no emitted source. A dynamic non-map value, non-string map key, invalid
+attribute name, or unsupported value type (struct, nested map, ...) is an
+execution error from the emitted `spreadAttrs` helper, so template execution
+fails loudly instead of emitting wrong HTML.
+
+Emitted source for a spread uses `spreadAttrs` and `list`, both in
+`RuntimeFuncMap()`. Merge the runtime func map before parsing emitted source as
+usual. The executable fixture is `testdata/matrix/attr-spread.pug`, covered by
+`jade_matrix_test.go` and `jade_attr_spread_test.go`.
 
 Backtick attribute values are Go raw strings, not `${...}` interpolation: use
 string concatenation or a helper function instead.
@@ -526,8 +582,9 @@ The public surface is exercised through the package's exported API in
 Every positive-path test that emits source parses it with stdlib
 `html/template` and executes it; the error-path test asserts that a failed
 compile returns no source. The fixture tests under `testdata/` add the full Pug
-subset, frontend attribute and expression coverage; see `README.md` for the
-fixture command.
+subset, frontend attribute, attribute-spread and expression coverage;
+`jade_attr_spread_test.go` covers spread merge/escaping/boolean semantics and
+compile-time/runtime diagnostics; see `README.md` for the fixture command.
 
 ## Consumer responsibilities
 

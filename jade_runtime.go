@@ -1,9 +1,13 @@
 package jade
 
 import (
+	"encoding/json"
 	"fmt"
+	"html"
 	"html/template"
 	"reflect"
+	"sort"
+	"strings"
 )
 
 // SafeHTML marks v as trusted HTML for Pug's explicit unescaped-output forms:
@@ -41,6 +45,7 @@ func SafeHTML(v any) template.HTML {
 //	neg, pos                 unary minus and unary plus
 //	ternary                  cond ? yes : no
 //	list                     template-data slice for rest mixin parameters
+//	spreadAttrs              attribute spread for &attributes(...)
 //
 // safeHTML is needed by any template that uses an unescaped form. The
 // arithmetic helpers are compiler helpers: the compiler also emits the
@@ -59,17 +64,668 @@ func SafeHTML(v any) template.HTML {
 // float64, and neither does the compiler.
 func RuntimeFuncMap() template.FuncMap {
 	return template.FuncMap{
-		"safeHTML": SafeHTML,
-		"add":      arithAdd,
-		"sub":      arithSub,
-		"mul":      arithMul,
-		"div":      arithDiv,
-		"mod":      arithMod,
-		"neg":      negValue,
-		"pos":      posValue,
-		"ternary":  ternaryValue,
-		"list":     listValues,
+		"safeHTML":    SafeHTML,
+		"add":         arithAdd,
+		"sub":         arithSub,
+		"mul":         arithMul,
+		"div":         arithDiv,
+		"mod":         arithMod,
+		"neg":         negValue,
+		"pos":         posValue,
+		"ternary":     ternaryValue,
+		"list":        listValues,
+		"spreadAttrs": spreadAttrs,
 	}
+}
+
+// spreadAttrs implements Pug `&attributes(...)`: it merges a tag's own
+// attributes and one or more attribute maps into attribute text and returns
+// template.HTMLAttr so the emitter can place the result in tag context.
+// baseAttrs is a flat slice of (name, value, mode) triples built by the emitter
+// with the `list` helper, where mode is "dynamic", "lit" (escaped static
+// literal), "raw" (static != literal) or "unesc" (dynamic != value treated as
+// trusted HTML in attribute context). Tag class values come first and spread
+// class values follow in spread order, joined with spaces; a spread id
+// overrides the tag's id and a later spread id overrides an earlier one
+// (nil/false removes it); other attributes are last-write-wins, as in Pug, so
+// no duplicate HTML attribute is emitted.
+//
+// The supported spread value is a Go map with string keys (including
+// map[string]string, map[string]any and named string key types). A bool true
+// value renders boolean-style as `name="name"` like a literal Pug boolean
+// attribute, while false and nil omit the attribute. Scalar values use the same
+// attribute-context classification and escaping as html/template, and a
+// []string (or string slice) class value is flattened. Output order is
+// deterministic: class, id, then the remaining keys sorted. Non-map values,
+// non-string keys, invalid attribute names and unsupported value kinds return
+// an error so execution fails loudly instead of emitting wrong HTML.
+func spreadAttrs(baseAttrs []any, maps ...any) (template.HTMLAttr, error) {
+	var (
+		classFrags []string
+		classSeen  bool
+		idVal      any
+		idPresent  bool
+		idMode     string
+		attrs      = map[string]spreadAttrValue{}
+	)
+	if len(baseAttrs)%3 != 0 {
+		return "", fmt.Errorf("&attributes: malformed base attribute list")
+	}
+	for i := 0; i < len(baseAttrs); i += 3 {
+		name, ok := baseAttrs[i].(string)
+		if !ok {
+			return "", fmt.Errorf("&attributes: malformed base attribute name")
+		}
+		if !validSpreadAttrName(name) {
+			return "", fmt.Errorf("&attributes: invalid attribute name %q", name)
+		}
+		val := baseAttrs[i+1]
+		mode, ok := baseAttrs[i+2].(string)
+		if !ok {
+			return "", fmt.Errorf("&attributes: malformed base attribute mode")
+		}
+		switch name {
+		case "class":
+			frags, seen, err := renderClassFragments(val, mode)
+			if err != nil {
+				return "", err
+			}
+			if seen {
+				classSeen = true
+				classFrags = append(classFrags, frags...)
+			}
+		case "id":
+			if val == nil {
+				idPresent = false
+				idVal = nil
+				idMode = ""
+				continue
+			}
+			idPresent = true
+			idVal = val
+			idMode = mode
+		default:
+			attrs[name] = spreadAttrValue{val: val, mode: mode}
+		}
+	}
+	for _, m := range maps {
+		entries, err := spreadEntries(m)
+		if err != nil {
+			return "", err
+		}
+		for key, val := range entries {
+			switch key {
+			case "class":
+				frags, seen, err := renderClassFragments(val, "")
+				if err != nil {
+					return "", err
+				}
+				if seen {
+					classSeen = true
+					classFrags = append(classFrags, frags...)
+				}
+			case "id":
+				if val == nil || isFalseBool(val) {
+					idPresent = false
+					idVal = nil
+					idMode = ""
+					continue
+				}
+				idPresent = true
+				idVal = val
+				idMode = ""
+			default:
+				attrs[key] = spreadAttrValue{val: val}
+			}
+		}
+	}
+
+	var out strings.Builder
+	if classSeen {
+		clean := make([]string, 0, len(classFrags))
+		for _, frag := range classFrags {
+			if frag != "" {
+				clean = append(clean, frag)
+			}
+		}
+		out.WriteString(` class="`)
+		out.WriteString(strings.Join(clean, " "))
+		out.WriteByte('"')
+	}
+	if idPresent {
+		attr, ok, err := renderSpreadID(idVal, idMode)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			out.WriteString(attr)
+		}
+	}
+	keys := make([]string, 0, len(attrs))
+	for key := range attrs {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		entry := attrs[key]
+		var (
+			attr string
+			ok   bool
+			err  error
+		)
+		switch entry.mode {
+		case "raw":
+			attr = " " + key + `="` + fmt.Sprint(entry.val) + `"`
+			ok = true
+		case "lit":
+			attr = " " + key + `="` + html.EscapeString(fmt.Sprint(entry.val)) + `"`
+			ok = true
+		case "unesc":
+			attr = " " + key + `="` + unescapedSpreadText(entry.val) + `"`
+			ok = true
+		default:
+			attr, ok, err = renderSpreadAttr(key, entry.val)
+			if err != nil {
+				return "", err
+			}
+		}
+		if ok {
+			out.WriteString(attr)
+		}
+	}
+	return template.HTMLAttr(out.String()), nil
+}
+
+// spreadAttrValue is one merged attribute before rendering. mode is empty for a
+// spread value, "dynamic" for an ordinary tag expression, "lit" for a static
+// quoted literal (HTML-escaped only, never URL-filtered, matching the
+// compiler's opaque quoted attributes), "raw" for a static != literal emitted
+// verbatim, and "unesc" for a dynamic != value treated as trusted HTML in
+// attribute context.
+type spreadAttrValue struct {
+	val  any
+	mode string
+}
+
+// renderClassFragments flattens and escapes one class value according to its
+// source mode, keeping the merged class attribute byte-compatible with the
+// non-spread attribute paths.
+func renderClassFragments(v any, mode string) ([]string, bool, error) {
+	frags, seen, err := classFragments(v)
+	if err != nil || !seen {
+		return nil, seen, err
+	}
+	out := make([]string, 0, len(frags))
+	for _, frag := range frags {
+		switch mode {
+		case "raw":
+			out = append(out, frag)
+		case "lit":
+			out = append(out, html.EscapeString(frag))
+		case "unesc":
+			out = append(out, unescapedSpreadText(frag))
+		default:
+			out = append(out, escapeSpreadAttrHTML(frag))
+		}
+	}
+	return out, true, nil
+}
+
+func renderSpreadID(val any, mode string) (string, bool, error) {
+	switch mode {
+	case "raw":
+		return " id=\"" + fmt.Sprint(val) + "\"", true, nil
+	case "lit":
+		return " id=\"" + html.EscapeString(fmt.Sprint(val)) + "\"", true, nil
+	case "unesc":
+		return " id=\"" + unescapedSpreadText(val) + "\"", true, nil
+	default:
+		return renderSpreadAttr("id", val)
+	}
+}
+
+// unescapedSpreadText mirrors html/template's attribute-context handling of
+// trusted template.HTML: strip markup tags and use the normalizing attribute
+// replacement table (which leaves existing entities' ampersands alone).
+func unescapedSpreadText(v any) string {
+	if v == nil {
+		return ""
+	}
+	return escapeSpreadNormAttrHTML(stripSpreadTags(fmt.Sprint(v)))
+}
+
+func escapeSpreadNormAttrHTML(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch r {
+		case 0:
+			b.WriteString("\uFFFD")
+		case '"':
+			b.WriteString("&#34;")
+		case '\'':
+			b.WriteString("&#39;")
+		case '+':
+			b.WriteString("&#43;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// stripSpreadTags removes HTML tags and comments from trusted attribute text,
+// matching the tag-stripping html/template applies to template.HTML in an
+// attribute context. Angle brackets that do not open a tag are kept as text.
+func stripSpreadTags(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '<' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		if strings.HasPrefix(s[i:], "<!--") {
+			if j := strings.Index(s[i+4:], "-->"); j >= 0 {
+				i += 4 + j + 3
+				continue
+			}
+			return b.String()
+		}
+		j := i + 1
+		if j >= len(s) || !(isSpreadASCIIAlpha(s[j]) || s[j] == '/' || s[j] == '!' || s[j] == '?') {
+			b.WriteByte('<')
+			i++
+			continue
+		}
+		var quote byte
+		closed := false
+		for j < len(s) {
+			c := s[j]
+			if quote != 0 {
+				if c == quote {
+					quote = 0
+				}
+				j++
+				continue
+			}
+			if c == '"' || c == '\'' {
+				quote = c
+				j++
+				continue
+			}
+			if c == '>' {
+				closed = true
+				j++
+				break
+			}
+			j++
+		}
+		if !closed {
+			return b.String()
+		}
+		i = j
+	}
+	return b.String()
+}
+
+func isSpreadASCIIAlpha(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// spreadEntries validates one spread value and returns its string-keyed
+// entries. A typed nil map is a valid empty spread; a nil interface is not a
+// map and is an error rather than silently dropping the attributes.
+func spreadEntries(m any) (map[string]any, error) {
+	if m == nil {
+		return nil, fmt.Errorf("&attributes expects a map with string keys, got nil")
+	}
+	rv := reflect.ValueOf(m)
+	if rv.Kind() != reflect.Map {
+		return nil, fmt.Errorf("&attributes expects a map with string keys, got %T", m)
+	}
+	if rv.Type().Key().Kind() != reflect.String {
+		return nil, fmt.Errorf("&attributes expects a map with string keys, got %T", m)
+	}
+	entries := make(map[string]any, rv.Len())
+	iter := rv.MapRange()
+	for iter.Next() {
+		key := iter.Key().String()
+		if !validSpreadAttrName(key) {
+			return nil, fmt.Errorf("&attributes: invalid attribute name %q", key)
+		}
+		var val any
+		if mv := iter.Value(); mv.IsValid() {
+			val = mv.Interface()
+		}
+		entries[key] = val
+	}
+	return entries, nil
+}
+
+// classFragments flattens a class value into string fragments. false and nil
+// contribute nothing and do not mark the class attribute present; an empty
+// string marks it present so `class=""` remains observable like an ordinary
+// attribute expression.
+func classFragments(v any) (frags []string, seen bool, err error) {
+	if v == nil {
+		return nil, false, nil
+	}
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Bool:
+		if !rv.Bool() {
+			return nil, false, nil
+		}
+		return []string{"true"}, true, nil
+	case reflect.String:
+		return []string{rv.String()}, true, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		return []string{fmt.Sprint(v)}, true, nil
+	case reflect.Slice, reflect.Array:
+		if rv.Kind() == reflect.Slice && rv.IsNil() {
+			return nil, false, nil
+		}
+		var out []string
+		for i := 0; i < rv.Len(); i++ {
+			f, s, err := classFragments(rv.Index(i).Interface())
+			if err != nil {
+				return nil, false, err
+			}
+			if s {
+				seen = true
+			}
+			out = append(out, f...)
+		}
+		return out, seen, nil
+	default:
+		return nil, false, fmt.Errorf("&attributes: class value has unsupported type %T", v)
+	}
+}
+
+func isFalseBool(v any) bool {
+	if v == nil {
+		return false
+	}
+	rv := reflect.ValueOf(v)
+	return rv.Kind() == reflect.Bool && !rv.Bool()
+}
+
+func renderSpreadAttr(key string, val any) (string, bool, error) {
+	if val == nil {
+		return "", false, nil
+	}
+	rv := reflect.ValueOf(val)
+	switch rv.Kind() {
+	case reflect.Bool:
+		if !rv.Bool() {
+			return "", false, nil
+		}
+		// Match the compiler's literal boolean attribute form: name="name".
+		return " " + key + `="` + html.EscapeString(key) + `"`, true, nil
+	case reflect.String:
+		return " " + key + `="` + escapeSpreadValue(key, rv.String(), val) + `"`, true, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		return " " + key + `="` + escapeSpreadValue(key, fmt.Sprint(val), val) + `"`, true, nil
+	default:
+		return "", false, fmt.Errorf("&attributes: attribute %q has unsupported value type %T", key, val)
+	}
+}
+
+// escapeSpreadValue escapes one dynamic/spread scalar value in attribute
+// context. It mirrors html/template's attrType classification and escapers:
+// plain attributes are HTML-attribute-escaped, URL-bearing and data-*/namespaced
+// URI attributes are scheme-filtered and normalized, on* event handlers are
+// JSON/JS-string-escaped so data cannot become executable statements, style
+// attributes go through a conservative CSS value filter, and srcset candidates
+// are filtered per URL. A template.URL/CSS/JS/Srcset value is explicitly
+// trusted by the app.
+func escapeSpreadValue(key, s string, raw any) string {
+	switch spreadAttrKind(key) {
+	case "url":
+		if _, trusted := raw.(template.URL); !trusted {
+			if !isSafeSpreadURL(s) {
+				s = "#ZgotmplZ"
+			} else {
+				s = normalizeSpreadURL(s)
+			}
+		}
+		return escapeSpreadAttrHTML(s)
+	case "js":
+		if js, trusted := raw.(template.JS); trusted {
+			return escapeSpreadAttrHTML(string(js))
+		}
+		if jsStr, trusted := raw.(template.JSStr); trusted {
+			return escapeSpreadAttrHTML(`"` + string(jsStr) + `"`)
+		}
+		encoded, err := json.Marshal(s)
+		if err == nil {
+			s = string(encoded)
+		}
+		return escapeSpreadAttrHTML(s)
+	case "css":
+		if _, trusted := raw.(template.CSS); !trusted {
+			s = filterSpreadCSS(s)
+		}
+		return escapeSpreadAttrHTML(s)
+	case "srcset":
+		if _, trusted := raw.(template.Srcset); !trusted {
+			s = filterSpreadSrcset(s)
+		}
+		return escapeSpreadAttrHTML(s)
+	default:
+		return escapeSpreadAttrHTML(s)
+	}
+}
+
+// spreadAttrKind mirrors html/template's attrType classification for the
+// contexts this runtime helper has to reproduce: URL, JS (on* handlers), CSS
+// (style), srcset, or plain attribute text.
+func spreadAttrKind(key string) string {
+	name := strings.ToLower(key)
+	if strings.HasPrefix(name, "data-") {
+		name = name[len("data-"):]
+	} else if prefix, short, ok := strings.Cut(name, ":"); ok {
+		if prefix == "xmlns" {
+			return "url"
+		}
+		name = short
+	}
+	switch name {
+	case "action", "archive", "background", "cite", "classid", "codebase", "data",
+		"formaction", "href", "icon", "longdesc", "manifest", "poster", "profile",
+		"src", "usemap", "xmlns":
+		return "url"
+	case "style":
+		return "css"
+	case "srcset":
+		return "srcset"
+	}
+	if strings.HasPrefix(name, "on") {
+		return "js"
+	}
+	if strings.Contains(name, "src") || strings.Contains(name, "uri") || strings.Contains(name, "url") {
+		return "url"
+	}
+	return "plain"
+}
+
+// escapeSpreadAttrHTML matches html/template's quoted-attribute replacement
+// table so dynamic/spread values match the non-spread dynamic attribute path.
+func escapeSpreadAttrHTML(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		switch r {
+		case 0:
+			b.WriteString("\uFFFD")
+		case '"':
+			b.WriteString("&#34;")
+		case '&':
+			b.WriteString("&amp;")
+		case '\'':
+			b.WriteString("&#39;")
+		case '+':
+			b.WriteString("&#43;")
+		case '<':
+			b.WriteString("&lt;")
+		case '>':
+			b.WriteString("&gt;")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// isSafeSpreadURL mirrors html/template's scheme policy: relative URLs and
+// http, https and mailto are safe; other schemes are filtered.
+func isSafeSpreadURL(s string) bool {
+	if protocol, _, ok := strings.Cut(s, ":"); ok && !strings.Contains(protocol, "/") {
+		if !strings.EqualFold(protocol, "http") &&
+			!strings.EqualFold(protocol, "https") &&
+			!strings.EqualFold(protocol, "mailto") {
+			return false
+		}
+	}
+	return true
+}
+
+// normalizeSpreadURL mirrors html/template's URL normalizer: it percent-encodes
+// bytes outside the allowed URL set and leaves existing valid escapes intact.
+func normalizeSpreadURL(s string) string {
+	var b strings.Builder
+	written := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case '!', '#', '$', '&', '*', '+', ',', '/', ':', ';', '=', '?', '@', '[', ']',
+			'-', '.', '_', '~':
+			continue
+		case '%':
+			if i+2 < len(s) && isSpreadHex(s[i+1]) && isSpreadHex(s[i+2]) {
+				continue
+			}
+		default:
+			if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') {
+				continue
+			}
+		}
+		b.WriteString(s[written:i])
+		fmt.Fprintf(&b, "%%%02x", c)
+		written = i + 1
+	}
+	b.WriteString(s[written:])
+	return b.String()
+}
+
+func isSpreadHex(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
+}
+
+// filterSpreadCSS mirrors html/template's conservative CSS value filter: it
+// rejects characters that can break declaration boundaries or invoke legacy
+// scriptable CSS values. A template.CSS value bypasses this filter as trusted.
+func filterSpreadCSS(s string) string {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case 0, '"', '\'', '(', ')', '/', ';', '@', '[', '\\', ']', '`', '{', '}', '<', '>':
+			return "ZgotmplZ"
+		case '-':
+			if i != 0 && s[i-1] == '-' {
+				return "ZgotmplZ"
+			}
+		}
+	}
+	lower := strings.ToLower(s)
+	if strings.Contains(lower, "expression") || strings.Contains(lower, "mozbinding") {
+		return "ZgotmplZ"
+	}
+	return s
+}
+
+// filterSpreadSrcset mirrors html/template's srcset sanitizer: each comma
+// separated candidate is URL-filtered and normalized, and a candidate with an
+// unsafe URL or invalid metadata becomes #ZgotmplZ.
+func filterSpreadSrcset(s string) string {
+	var b strings.Builder
+	written := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == ',' {
+			filterSpreadSrcsetElement(s, written, i, &b)
+			b.WriteByte(',')
+			written = i + 1
+		}
+	}
+	filterSpreadSrcsetElement(s, written, len(s), &b)
+	return b.String()
+}
+
+func filterSpreadSrcsetElement(s string, left, right int, b *strings.Builder) {
+	start := left
+	for start < right && isSpreadHTMLSpace(s[start]) {
+		start++
+	}
+	end := right
+	for i := start; i < right; i++ {
+		if isSpreadHTMLSpace(s[i]) {
+			end = i
+			break
+		}
+	}
+	url := s[start:end]
+	if isSafeSpreadURL(url) {
+		metadataOK := true
+		for i := end; i < right; i++ {
+			if !isSpreadHTMLSpace(s[i]) && !isSpreadASCIIAlnum(s[i]) {
+				metadataOK = false
+				break
+			}
+		}
+		if metadataOK {
+			b.WriteString(s[left:start])
+			b.WriteString(normalizeSpreadURL(url))
+			b.WriteString(s[end:right])
+			return
+		}
+	}
+	b.WriteString("#ZgotmplZ")
+}
+
+func isSpreadHTMLSpace(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\f', '\r':
+		return true
+	}
+	return false
+}
+
+func isSpreadASCIIAlnum(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9')
+}
+
+func validSpreadAttrName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+		switch r {
+		case '"', '\'', '>', '<', '/', '=', '`':
+			return false
+		}
+	}
+	return true
 }
 
 // listValues builds the template-data slice bound to a rest mixin parameter. A

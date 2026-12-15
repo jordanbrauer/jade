@@ -545,8 +545,7 @@ func lexAfterTag(l *lexer) stateFn {
 		l.ignore()
 		return lexID
 	case r == '&':
-		l.toStopRune(')', false)
-		return l.errorf("&attributes is not supported; emit each attribute explicitly")
+		return lexAttrSpread(l)
 	case r == '.':
 		switch l.skipSpaces() {
 		case 0:
@@ -569,6 +568,107 @@ func lexAfterTag(l *lexer) stateFn {
 		return lexEndLine
 	default:
 		return l.errorf("unexpected character %q after a tag", string(r))
+	}
+}
+
+//
+//
+
+// lexAttrSpread scans a Pug `&attributes(expr)` suffix on a tag. The opening
+// '&' has already been consumed; the token value is the raw Go-expression
+// source inside the balanced parentheses and its position is the '&' so
+// diagnostics point at the construct. Parentheses, brackets, braces and
+// quoted strings inside the expression are skipped so a `)` inside a string
+// does not end the spread group.
+func lexAttrSpread(l *lexer) stateFn {
+	const keyword = "attributes"
+	tokenPos := l.start
+	if !strings.HasPrefix(l.input[l.pos:], keyword) {
+		return l.errorf("expected 'attributes(' after '&'")
+	}
+	l.pos += pos(len(keyword))
+	for l.peek() == ' ' || l.peek() == '\t' {
+		l.next()
+	}
+	if l.next() != '(' {
+		return l.errorf("&attributes expects '(' followed by a map expression")
+	}
+	exprStart := l.pos
+	var paren, bracket, brace int
+	for {
+		r := l.next()
+		switch {
+		case r == eof || r == '\n' || r == '\r':
+			return l.errorf("unterminated &attributes expression: expected ')'")
+		case r == '"' || r == '\'':
+			if !l.skipSpreadQuote(r) {
+				return l.errorf("unterminated string in &attributes expression")
+			}
+		case r == '`':
+			if !l.skipSpreadBacktick() {
+				return l.errorf("unterminated backtick string in &attributes expression")
+			}
+		case r == '(':
+			paren++
+		case r == ')':
+			if paren == 0 && bracket == 0 && brace == 0 {
+				exprEnd := l.pos - pos(l.width)
+				expr := strings.TrimSpace(l.input[exprStart:exprEnd])
+				l.items <- item{itemAttrSpread, tokenPos, expr, l.line, l.depth}
+				l.start = l.pos
+				return lexAfterTag
+			}
+			if paren == 0 {
+				return l.errorf("mismatched ')' in &attributes expression")
+			}
+			paren--
+		case r == '[':
+			bracket++
+		case r == ']':
+			if bracket > 0 {
+				bracket--
+			}
+		case r == '{':
+			brace++
+		case r == '}':
+			if brace > 0 {
+				brace--
+			}
+		}
+	}
+}
+
+// skipSpreadQuote consumes the rest of a single- or double-quoted string
+// inside a &attributes expression, including escaped runes.
+func (l *lexer) skipSpreadQuote(q rune) bool {
+	for {
+		r := l.next()
+		switch r {
+		case eof, '\n', '\r':
+			return false
+		case '\\':
+			if e := l.next(); e == eof || e == '\n' || e == '\r' {
+				return false
+			}
+		case q:
+			return true
+		}
+	}
+}
+
+// skipSpreadBacktick consumes a Go raw string inside a &attributes expression.
+func (l *lexer) skipSpreadBacktick() bool {
+	for {
+		r := l.next()
+		if r == eof {
+			return false
+		}
+		if r == '`' {
+			return true
+		}
+		if r == '\n' || r == '\r' {
+			return false
+		}
 	}
 }
 

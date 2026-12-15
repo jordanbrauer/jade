@@ -150,6 +150,16 @@ func (b *binder) node(n node, s *scope) {
 			}
 			v.AttrCode[i] = b.attrExpr(v.tr, code, s, v.pos)
 		}
+		for i := range v.Spreads {
+			expr := strings.TrimSpace(v.Spreads[i].Expr)
+			if expr == "" {
+				v.tr.fail(v.Spreads[i].Pos, "&attributes is missing an expression")
+			}
+			if kind := staticSpreadNonMapKind(expr); kind != "" {
+				v.tr.fail(v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
+			}
+			v.Spreads[i].Expr = b.expr(v.tr, expr, s, v.Spreads[i].Pos)
+		}
 		b.nodes(v.Nodes, s)
 	case *condNode:
 		switch v.condType {

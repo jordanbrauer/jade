@@ -309,6 +309,8 @@ const (
 	itemCase
 	itemCaseWhen
 	itemCaseDefault
+
+	itemAttrSpread
 )
 
 var key = map[string]itemType{

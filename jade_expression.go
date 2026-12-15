@@ -505,6 +505,72 @@ func splitTernary(src string) (cond, yes, no string, ok bool) {
 	return "", "", "", false
 }
 
+// staticSpreadNonMapKind reports a human-readable kind when a
+// `&attributes(expr)` source is statically known not to be a map, so the
+// compiler can reject it with a source-located diagnostic instead of waiting
+// for template execution. It only classifies simple literal and scalar-result
+// expressions; anything else is allowed through for the runtime map check or
+// for the normal expression diagnostic.
+func staticSpreadNonMapKind(src string) string {
+	inner := strings.TrimSpace(src)
+	for {
+		stripped, ok := stripOuterParens(inner)
+		if !ok {
+			break
+		}
+		inner = stripped
+	}
+	normalized, err := normalizeQuotes(inner)
+	if err != nil {
+		return ""
+	}
+	node, err := parser.ParseExpr(normalized)
+	if err != nil {
+		// A syntax or expression error is reported by the translator with its
+		// own more precise diagnostic.
+		return ""
+	}
+	return nonMapExprKind(node)
+}
+
+func nonMapExprKind(n ast.Expr) string {
+	switch v := n.(type) {
+	case *ast.ParenExpr:
+		return nonMapExprKind(v.X)
+	case *ast.BasicLit:
+		switch v.Kind {
+		case token.STRING:
+			return "string literal"
+		case token.INT, token.FLOAT:
+			return "number literal"
+		}
+	case *ast.Ident:
+		switch v.Name {
+		case "true", "false":
+			return "bool literal"
+		case "nil":
+			return "nil"
+		}
+	case *ast.UnaryExpr:
+		switch v.Op {
+		case token.NOT:
+			return "bool expression"
+		case token.SUB, token.ADD:
+			if nonMapExprKind(v.X) == "number literal" {
+				return "number literal"
+			}
+		}
+	case *ast.BinaryExpr:
+		switch v.Op {
+		case token.ADD, token.SUB, token.MUL, token.QUO, token.REM:
+			return "number or string expression"
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return "bool expression"
+		}
+	}
+	return ""
+}
+
 // stripOuterParens returns the content of src when src is one balanced
 // parenthesised group, so `(a ? b : c)` can be recognised as a ternary before
 // go/parser sees the `?`.

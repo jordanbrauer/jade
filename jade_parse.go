@@ -98,6 +98,8 @@ func (t *tree) hub(token item) (n node) {
 			return t.newDoctype(token.pos, token.val)
 		case itemFilter:
 			return t.parseFilter(token)
+		case itemAttrSpread:
+			t.errorfAt(token, "&attributes must follow a tag")
 		case itemError:
 			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
 		default:
@@ -148,6 +150,12 @@ Loop:
 				tag.attr("id", `"`+token.val+`"`, false)
 			case itemAttrStart:
 				t.parseAttributes(tag, `"`)
+			case itemAttrSpread:
+				expr := strings.TrimSpace(token.val)
+				if expr == "" {
+					t.errorfAt(token, "&attributes is missing an expression")
+				}
+				tag.Spreads = append(tag.Spreads, attrSpread{Expr: expr, Pos: token.pos})
 			case itemTagEnd:
 				tag.tagType = itemTagVoid
 				return tag
@@ -480,9 +488,12 @@ Loop:
 		case token.depth > deep:
 			mixin.append(t.hub(token))
 		case token.depth == deep:
-			if token.typ == itemAttrStart {
+			switch token.typ {
+			case itemAttrStart:
 				t.parseAttributes(mixin, "")
-			} else {
+			case itemAttrSpread:
+				t.errorfAt(token, "&attributes is only supported on tags, not mixin calls")
+			default:
 				break Loop
 			}
 		default:
@@ -540,9 +551,12 @@ Loop:
 		case token.depth > deep:
 			mixin.appendToBlock(t.hub(token))
 		case token.depth == deep:
-			if token.typ == itemAttrStart {
+			switch token.typ {
+			case itemAttrStart:
 				t.parseAttributes(mixin, "")
-			} else {
+			case itemAttrSpread:
+				t.errorfAt(token, "&attributes is only supported on tags, not mixin calls")
+			default:
 				break Loop
 			}
 		default:

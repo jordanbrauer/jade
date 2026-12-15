@@ -120,11 +120,18 @@ func TestParseDiagnostics(t *testing.T) {
 			wantMsg:  "a comment cannot appear directly inside a case block",
 		},
 		{
-			name:     "unsupported-attr-spread",
-			source:   "a#x(href='/')&attributes(A)\n",
+			name:     "attr-spread-non-map-literal",
+			source:   "a#x(href='/')&attributes('A')\n",
 			wantLine: 1,
 			wantCol:  14,
-			wantMsg:  "&attributes is not supported",
+			wantMsg:  "&attributes expects a map value, got string literal",
+		},
+		{
+			name:     "attr-spread-empty",
+			source:   "a&attributes()\n",
+			wantLine: 1,
+			wantCol:  2,
+			wantMsg:  "&attributes is missing an expression",
 		},
 		{
 			name:     "unsupported-filter",

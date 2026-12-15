@@ -79,6 +79,24 @@ func matrixData() map[string]any {
 		"Script":    template.JS(`[{"name":"Ada"}]`),
 		"URL":       "/u?a=1&b=2",
 		"Title":     "Prepend",
+		"Attrs": map[string]any{
+			"data-role": "card",
+			"title":     `Tom & "Jerry" <b>`,
+			"hidden":    true,
+			"disabled":  false,
+			"data-none": nil,
+		},
+		"BaseClass":          "from-base",
+		"SpreadClasses":      map[string]any{"class": []string{"from-spread", "tail"}, "data-spread": "yes"},
+		"SpreadIDAttrs":      map[string]any{"id": "spread-id"},
+		"SpreadOtherIDAttrs": map[string]any{"id": "other-id"},
+		"RemoveIDAttrs":      map[string]any{"id": false},
+		"EmptyAttrs":         map[string]string{},
+		"SpreadItems": []map[string]any{
+			{"data-item": "one"},
+			{"data-item": "two"},
+		},
+		"BaseID": "base-id",
 	}
 }
 
@@ -150,6 +168,25 @@ var supportMatrixEvidence = []matrixEvidence{
 			// A dynamic expression is a string value, not conditional presence.
 			`<input id="on" type="checkbox" checked="true"/>`,
 		},
+	},
+	{
+		// A map spread emits each entry as an attribute, merges class values with
+		// spaces, overrides a shorthand/expression id with a spread id (last
+		// spread wins, false removes it), escapes attribute values, toggles
+		// boolean attributes (true present, false/nil omitted), and works in
+		// each loops and mixin bodies. No JavaScript is generated or executed.
+		feature: featureAttrSpread,
+		fixture: "matrix/attr-spread.pug",
+		data:    matrixData(),
+		want: []string{
+			`<div id="spread-basic" data-bar="foo" data-role="card" hidden="hidden" title="Tom &amp; &#34;Jerry&#34; &lt;b&gt;"></div>`,
+			`<div class="base from-base from-spread tail" id="spread-class" data-spread="yes"></div>`,
+			`<div id="spread-id"></div>`,
+			`<div id="other-id"></div><div></div><div class="foo" id="spread-empty"></div>`,
+			`<ul id="spread-loop"><li data-item="one"></li><li data-item="two"></li></ul>`,
+			`<section class="tile" data-role="card" hidden="hidden" title="Tom &amp; &#34;Jerry&#34; &lt;b&gt;"></section>`,
+		},
+		notEmitted: []string{"<script", "javascript:", "function", "=>"},
 	},
 	{
 		feature: featureText,
