@@ -3,7 +3,7 @@ id: doc-1
 title: Backlog grooming 2026-12-11
 type: other
 created_date: '2026-12-11T20:15:00Z'
-updated_date: '2026-12-12T17:21:00Z'
+updated_date: '2026-12-15T03:05:00Z'
 ---
 # Backlog grooming 2026-12-11
 
@@ -98,3 +98,8 @@ accepted records match the settled policy.
 - Moved TASK-13 from m-6 to m-7 and rescoped it from a Go-template action escape hatch to Lua-backed unbuffered code blocks.
 - v1 keeps unbuffered - disallowed with a source-located diagnostic; buffered =/#{} remain the supported output path.
 - Updated PLAN, decision-14, the decision map, TASK-4 notes, and the matrix test so deferred task links may target m-6 or m-7 and must match the task's actual milestone.
+
+## TASK-16 filter amendment
+
+- TASK-16 shipped the built-in `:markdown` server-side filter (goldmark) and a per-Compiler filter registry.
+- decision-17 body amended: v1 supports `:markdown` plus registered filters; `:go` remains retired; unknown filters are diagnostic.

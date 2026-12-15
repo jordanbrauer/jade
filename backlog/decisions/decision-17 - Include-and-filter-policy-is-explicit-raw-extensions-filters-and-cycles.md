@@ -18,15 +18,16 @@ Include and filter policy is explicit. Relative includes resolve through the
 caller-supplied `fs.FS`; extensionless paths prefer `.pug` then `.jade`;
 `.pug`/`.jade` includes are parsed and composed; `.js`, `.css`, `.tpl`, and
 `.md` includes are copied verbatim as text; missing includes and cycles are
-errors. Filters are not supported in v1: `:go` is retired with codegen, and
-other filters including `:markdown` fail with a source-located diagnostic.
+errors. v1 supports one built-in server-side filter, `:markdown` (TASK-16),
+plus a documented per-Compiler filter registry; unknown filters fail with
+source-located diagnostics. `:go` is retired with code generation and is
+rejected even if registered.
 
 ## Consequences
 
-- Tests cover relative paths, raw files, missing includes, cycles and filter
-  rejection.
+- Tests cover relative paths, raw files, missing includes, cycles, `:markdown`
+  rendering, unknown-filter diagnostics and the retired `:go` filter.
 - Unsupported filters fail with source-located diagnostics.
-- The raw-extension list is settled at `.js`, `.css`, `.tpl`, and `.md`; no
-  filters ship in v1.
-- Accepted 2026-12-11. TASK-5 and TASK-4 are unblocked; `:markdown` is deferred
-  to a later decision or task.
+- The raw-extension list is settled at `.js`, `.css`, `.tpl`, and `.md`.
+- Accepted 2026-12-11; amended 2026-12-15 after TASK-16 shipped `:markdown` and
+  the per-Compiler filter registry. TASK-5 and TASK-4 remain unblocked.
