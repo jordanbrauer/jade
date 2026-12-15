@@ -358,7 +358,6 @@ var unsupportedFixtures = []unsupportedFixture{
 	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},
 	{path: "unsupported/filter-markdown.pug", wantErr: "filter :markdown is not supported", wantLine: 1, feature: featureFilters, task: "TASK-16"},
 	{path: "unsupported/unbuffered-code.pug", wantErr: "unbuffered code is not supported", wantLine: 1, feature: featureUnbuffered, task: "TASK-13"},
-	{path: "unsupported/mixin-rest.pug", wantErr: "rest mixin parameters are not supported", wantLine: 1, feature: featureMixinRest, task: "TASK-14"},
 	{path: "unsupported/doctype-xml.pug", wantErr: "doctype xml is not supported", wantLine: 1, feature: featureDoctypeXML, task: "TASK-17"},
 	{path: "unsupported/interpolation-escape.pug", wantErr: "escaped interpolation", wantLine: 1, feature: featureEscapedInterpolation, task: "TASK-18"},
 	{path: "unsupported/attr-interpolation.pug", wantErr: "attribute-value interpolation", wantLine: 1, feature: featureAttrInterpolation, task: "TASK-19"},

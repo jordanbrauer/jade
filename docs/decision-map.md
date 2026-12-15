@@ -52,9 +52,9 @@ No fork compiler task is currently gated by a proposed decision.
   decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
   `Preprocess`, `New` and `Compile` always translate the documented Go
   expression subset, and fixtures/docs use that one syntax.
-- **Deferred Pug gaps:** m-6 TASK-14..TASK-20 are the deliberately deferred
-  constructs. TASK-11 (`case`/`when`/`default`) and TASK-12 (mixin blocks)
-  shipped and their matrix rows are `yes`. TASK-4 owns the v1 matrix and
+- **Deferred Pug gaps:** m-6 TASK-15..TASK-20 are the deliberately deferred
+  constructs. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks) and
+  TASK-14 (rest mixin parameters) shipped and their matrix rows are `yes`. TASK-4 owns the v1 matrix and
   decision-14 coverage; the matrix is machine-checked by `jade_matrix_test.go`,
   and every deferred/rejected row has a source-located diagnostic fixture tied
   to its deferred task (m-6, or m-7 for Lua L2/L3).

@@ -315,6 +315,8 @@ func TestRuntimeFuncMapExecution(t *testing.T) {
 		{name: "ternary true", source: `{{ ternary true "a" "b" }}`, want: "a"},
 		{name: "ternary false", source: `{{ ternary false "a" "b" }}`, want: "b"},
 		{name: "ternary needs bool", source: `{{ ternary 1 "a" "b" }}`, wantErr: "expected bool"},
+		{name: "list", source: `{{ index (list 0 1 "two") 2 }}`, want: "two"},
+		{name: "list empty", source: `{{ len (list) }}`, want: "0"},
 		// safeHTML marks any value trusted for HTML text, including template.HTML
 		// and nil.
 		{name: "safeHTML string", source: `{{ safeHTML .Markup }}`, data: map[string]any{"Markup": "<b>hi</b>"}, want: "<b>hi</b>"},

@@ -1,0 +1,42 @@
+//- Executable evidence for the PLAN.md §4.4 `rest mixin parameters` row.
+//- A trailing ...rest parameter receives zero, one or many trailing arguments
+//- as template-data list values, including alongside fixed parameters. Every
+//- case is ordinary html/template execution; no JavaScript is generated.
+mixin list(id, ...items)
+  ul(id=id)
+    each item in items
+      li= item
+
+mixin chips(label, ...items)
+  p.chip-label= label
+  p.chip-count= len(items)
+  p.chip-first= items[0]
+  each item in items
+    span.chip= item
+
+mixin only(...items)
+  p.only-count= len(items)
+
+#rest-zero
+  +list('zero')
+
+#rest-one
+  +list('one', Value)
+
+#rest-many
+  +list('many', 'a', 'b', 'c')
+
+#rest-mixed
+  +list('mixed', Value, Count, Items[0])
+
+#rest-ternary
+  +list('ternary', (Count > 2 ? 'many' : 'few'))
+
+#rest-data
+  +chips('Tags', Value, 'two', 'three')
+
+#rest-only-zero
+  +only
+
+#rest-only-many
+  +only('x', 'y')

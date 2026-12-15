@@ -226,19 +226,28 @@ func (b *binder) mixin(n *mixinNode, s *scope) {
 		if i >= len(n.AttrCode) {
 			break
 		}
-		n.AttrCode[i] = b.expr(n.tr, n.AttrCode[i], s, n.pos)
+		if strings.HasPrefix(name, "...") {
+			// Translate each trailing argument on its own so a top-level
+			// expression such as a parenthesized ternary keeps its normal
+			// semantics, then build the template-data list expression.
+			parts := make([]string, len(n.RestArgs))
+			for j, arg := range n.RestArgs {
+				parts[j] = b.expr(n.tr, arg, s, n.pos)
+			}
+			if len(parts) == 0 {
+				n.AttrCode[i] = "(list)"
+			} else {
+				n.AttrCode[i] = "(list " + strings.Join(parts, " ") + ")"
+			}
+		} else {
+			n.AttrCode[i] = b.expr(n.tr, n.AttrCode[i], s, n.pos)
+		}
 
-		rest := strings.HasPrefix(name, "...")
 		base := strings.TrimLeft(name, ".")
 		if base == "" {
 			continue
 		}
 		v := b.bindName(inner, base)
-		if rest {
-			// Keep the rest spelling: mixinNode.WriteIn strips the dots again.
-			n.AttrName[i] = "..." + strings.TrimPrefix(v, "$")
-			continue
-		}
 		n.AttrName[i] = strings.TrimPrefix(v, "$")
 	}
 	// Caller block content is written in the caller's scope, not the mixin's

@@ -495,9 +495,18 @@ Loop:
 		declared[strings.TrimLeft(name, ".")] = true
 	}
 	validateBlockPresence(mixin.Nodes, declared)
-	for _, name := range mixin.AttrName {
-		if strings.HasPrefix(name, "...") {
-			t.errorfAt(tk, "rest mixin parameters are not supported yet; pass a slice")
+	for i, name := range mixin.AttrName {
+		if !strings.HasPrefix(name, "...") {
+			continue
+		}
+		if i != len(mixin.AttrName)-1 {
+			t.errorfAt(tk, "rest mixin parameter %q must be the last parameter", name)
+		}
+		if strings.TrimLeft(name, ".") == "" {
+			t.errorfAt(tk, "rest mixin parameter needs a name after '...'")
+		}
+		if mixin.AttrCode[i] != name {
+			t.errorfAt(tk, "rest mixin parameter %q cannot have a default value", name)
 		}
 	}
 	return mixin
@@ -523,7 +532,7 @@ func (t *tree) parseMixinUse(tk item) node {
 	// the use-site arguments collected below map onto the declaration names.
 	mixin.AttrName = nil
 	mixin.AttrCode = nil
-	mixin.AttrRest = nil
+	mixin.RestArgs = nil
 	mixin.block = nil
 Loop:
 	for {
@@ -542,33 +551,54 @@ Loop:
 	}
 	t.backup()
 
-	use := len(mixin.AttrName)
-	tpl := len(tMix.AttrName)
-	switch {
-	case use < tpl:
-		i := 0
-		diff := tpl - use
-		mixin.AttrCode = append(mixin.AttrCode, make([]string, diff)...) // Extend slice
-		for index := 0; index < diff; index++ {
-			i = tpl - index - 1
-			if tMix.AttrName[i] != tMix.AttrCode[i] {
-				mixin.AttrCode[i] = tMix.AttrCode[i]
-			} else {
-				mixin.AttrCode[i] = `""`
-			}
+	use := len(mixin.AttrCode)
+	rawCodes := append([]string(nil), mixin.AttrCode...)
+	fixedCount := len(tMix.AttrName)
+	declRest := false
+	if fixedCount > 0 && strings.HasPrefix(tMix.AttrName[fixedCount-1], "...") {
+		declRest = true
+		fixedCount--
+	}
+
+	// Missing fixed arguments are filled with their declaration defaults, but a
+	// missing parameter without a default and an extra argument to a mixin
+	// without a rest parameter are call-site diagnostics.
+	minArgs := 0
+	for i := 0; i < fixedCount; i++ {
+		if tMix.AttrName[i] == tMix.AttrCode[i] {
+			minArgs = i + 1
 		}
-		mixin.AttrName = tMix.AttrName
-	case use > tpl:
-		if tpl <= 0 {
-			break
+	}
+	if use < minArgs {
+		t.errorfAt(tk, "mixin %q needs at least %d argument(s), got %d", tk.val, minArgs, use)
+	}
+	if !declRest && use > fixedCount {
+		t.errorfAt(tk, "mixin %q accepts at most %d argument(s), got %d", tk.val, fixedCount, use)
+	}
+
+	codes := make([]string, fixedCount)
+	for i := 0; i < fixedCount; i++ {
+		if i < use {
+			codes[i] = rawCodes[i]
+			continue
 		}
-		if strings.HasPrefix(tMix.AttrName[tpl-1], "...") {
-			mixin.AttrRest = mixin.AttrCode[tpl-1:]
+		if tMix.AttrName[i] != tMix.AttrCode[i] {
+			codes[i] = tMix.AttrCode[i]
+		} else {
+			codes[i] = `""`
 		}
-		mixin.AttrCode = mixin.AttrCode[:tpl]
-		mixin.AttrName = tMix.AttrName
-	case use == tpl:
-		mixin.AttrName = tMix.AttrName
+	}
+	mixin.AttrName = append([]string(nil), tMix.AttrName...)
+	mixin.AttrCode = codes
+	if declRest {
+		var restArgs []string
+		if use > fixedCount {
+			restArgs = rawCodes[fixedCount:]
+		}
+		// Keep the raw trailing argument expressions separate so the binder can
+		// translate each one in caller scope before building the rest list.
+		mixin.RestArgs = append([]string(nil), restArgs...)
+		mixin.AttrCode = append(mixin.AttrCode, "")
 	}
 	// Link the definition's bare `block` placeholders to this call's indented
 	// content and evaluate its `if block` presence tests. This happens per use,

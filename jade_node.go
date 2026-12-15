@@ -578,7 +578,7 @@ type mixinNode struct {
 	Nodes     []node
 	AttrName  []string
 	AttrCode  []string
-	AttrRest  []string
+	RestArgs  []string // raw trailing argument expressions for a rest parameter
 	MixinName string
 	block     []node
 	tagType   itemType
@@ -610,21 +610,14 @@ func (l *mixinNode) String() string {
 	return b.String()
 }
 func (l *mixinNode) WriteIn(b io.Writer) {
-	var (
-		attr = new(bytes.Buffer)
-		an   = len(l.AttrName)
-		rest = len(l.AttrRest)
-	)
+	var attr = new(bytes.Buffer)
 
-	if an > 0 {
+	if len(l.AttrName) > 0 {
 		fmt.Fprint(attr, mixin__var_bgn)
-		if rest > 0 {
-			// TODO
-			// fmt.Println("-------- ", mixin__var_rest, l.AttrName[an-1], l.AttrRest)
-			fmt.Fprintf(attr, mixin__var_rest, strings.TrimLeft(l.AttrName[an-1], "."), l.AttrRest)
-			l.AttrName = l.AttrName[:an-1]
-		}
 		for k, name := range l.AttrName {
+			if k >= len(l.AttrCode) {
+				break
+			}
 			fmt.Fprintf(attr, mixin__var, name, l.AttrCode[k])
 		}
 		fmt.Fprint(attr, mixin__var_end)
@@ -647,7 +640,7 @@ func (l *mixinNode) CopyMixin() *mixinNode {
 	// silently drop the inner declaration and mis-bind its parameter.
 	n.AttrName = append([]string(nil), l.AttrName...)
 	n.AttrCode = append([]string(nil), l.AttrCode...)
-	n.AttrRest = append([]string(nil), l.AttrRest...)
+	n.RestArgs = append([]string(nil), l.RestArgs...)
 	for _, elem := range l.Nodes {
 		n.append(elem.Copy())
 	}

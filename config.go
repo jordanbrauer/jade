@@ -55,10 +55,13 @@ var (
 	text__str     = "%s"
 	text__comment = "<!--%s -->"
 
-	mixin__bgn      = "\n%s"
-	mixin__end      = ""
-	mixin__var_bgn  = ""
-	mixin__var      = "{{ $%s := %s }}"
+	mixin__bgn     = "\n%s"
+	mixin__end     = ""
+	mixin__var_bgn = ""
+	mixin__var     = "{{ $%s := %s }}"
+	// mixin__var_rest is retained for Config compatibility. Rest parameters now
+	// bind a `list` helper call through mixin__var, so this slot no longer
+	// affects emission.
 	mixin__var_rest = "{{ $%s := %#v }}"
 	mixin__var_end  = "\n"
 	// The mixin block slots are retained for Config compatibility. Pug mixin

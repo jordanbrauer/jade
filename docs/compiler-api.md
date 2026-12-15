@@ -28,8 +28,9 @@ func Preprocess(name string, source []byte) (string, error)
 func SafeHTML(v any) template.HTML
 
 // RuntimeFuncMap returns the compiler helpers emitted source relies on. It
-// includes safeHTML (needed by templates that use !{} or !=) and the
-// expression helpers (add, sub, mul, div, mod, neg, pos, ternary), as a fresh
+// includes safeHTML (needed by templates that use !{} or !=), the expression
+// helpers (add, sub, mul, div, mod, neg, pos, ternary), and list (which builds
+// the template-data slice for rest mixin parameters), as a fresh
 // template.FuncMap for the caller to merge with app funcs before parsing
 // emitted source.
 func RuntimeFuncMap() template.FuncMap
@@ -158,7 +159,7 @@ Emitted source needs the compiler helpers registered before it is parsed:
 
 ```go
 tmpl := template.New(name).
-    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary
+    Funcs(jade.RuntimeFuncMap()). // safeHTML, add, sub, mul, div, mod, neg, pos, ternary, list
     Funcs(appFuncs)               // Upper, button_class, ...
 
 tmpl, err := tmpl.Parse(compiled)
@@ -168,7 +169,9 @@ tmpl, err := tmpl.Parse(compiled)
 caller can add to or override it without affecting another template set.
 Comparisons and boolean logic use the `html/template` built-ins (`eq`, `ne`,
 `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`), and bracket access uses the
-built-ins `index` and `slice`, so those are not duplicated in the map.
+built-ins `index` and `slice`, so those are not duplicated in the map. `list`
+builds the template-data slice bound to a rest mixin parameter (`list` with no
+arguments is an empty slice).
 
 ### Attributes
 
@@ -312,6 +315,48 @@ Semantics:
 
 The matrix row is proven by `testdata/matrix/case.pug` (executed by
 `jade_matrix_test.go`) and `jade_case_test.go`.
+
+## Mixins
+
+Mixins are compile-time inlined. Fixed parameters bind in the mixin's scope,
+and a final `...rest` parameter receives zero or more trailing arguments as one
+template-data list:
+
+```pug
+mixin list(id, ...items)
+  ul(id=id)
+    each item in items
+      li= item
+
++list('empty')
++list('many', 'a', 'b', 'c')
++list('mixed', Value, Count, Items[0])
+```
+
+Semantics:
+
+- Arguments use the single Go expression language and are translated in the
+  caller's scope, like any other expression. Fixed parameters keep their
+  existing binding and default-value behaviour.
+- The rest parameter binds through `list(...)`, a `RuntimeFuncMap` helper that
+  returns the trailing argument values as a template-data slice. Zero trailing
+  arguments bind an empty slice. The rest name is an ordinary template
+  variable inside the body, so it works in `each`, `len(...)`, index/slice,
+  interpolation, attributes and other expressions, and it composes with mixin
+  blocks. The template must merge `RuntimeFuncMap()` when it uses a rest
+  parameter.
+- A rest parameter must be the last parameter, must have a name, and cannot
+  have a default value.
+- Calling a mixin with too few required fixed arguments, or with extra
+  arguments to a mixin that has no rest parameter, is a source-located
+  `*jade.Error` with no emitted source. A missing parameter with a declaration
+  default still uses that default, and a rest parameter accepts any number of
+  trailing arguments.
+- Rest values are ordinary server-side template data; no JavaScript is
+  generated or executed.
+
+The matrix row is proven by `testdata/matrix/mixin-rest.pug` (executed by
+`jade_matrix_test.go`) plus `jade_mixin_rest_test.go`.
 
 ## Mixin blocks
 

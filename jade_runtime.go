@@ -40,6 +40,7 @@ func SafeHTML(v any) template.HTML {
 //	add, sub, mul, div, mod  arithmetic with Go semantics
 //	neg, pos                 unary minus and unary plus
 //	ternary                  cond ? yes : no
+//	list                     template-data slice for rest mixin parameters
 //
 // safeHTML is needed by any template that uses an unescaped form. The
 // arithmetic helpers are compiler helpers: the compiler also emits the
@@ -67,7 +68,18 @@ func RuntimeFuncMap() template.FuncMap {
 		"neg":      negValue,
 		"pos":      posValue,
 		"ternary":  ternaryValue,
+		"list":     listValues,
 	}
+}
+
+// listValues builds the template-data slice bound to a rest mixin parameter. A
+// call with no trailing arguments yields an empty non-nil slice, so `len rest`,
+// `each` and `if rest` behave consistently.
+func listValues(args ...any) []any {
+	if len(args) == 0 {
+		return []any{}
+	}
+	return args
 }
 
 func arithAdd(a, b any) (any, error) { return arithOp("+", a, b) }

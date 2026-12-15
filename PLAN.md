@@ -291,8 +291,9 @@ pattern.
 - Function calls use the caller's `template.FuncMap`; a bare identifier is
   always a data field, never an implicit function.
 - The helper surface is `jade.RuntimeFuncMap()` (`safeHTML`, `add`, `sub`,
-  `mul`, `div`, `mod`, `neg`, `pos`, `ternary`), documented in
-  [`docs/compiler-api.md`](docs/compiler-api.md#expressions).
+  `mul`, `div`, `mod`, `neg`, `pos`, `ternary`, `list`), documented in
+  [`docs/compiler-api.md`](docs/compiler-api.md#expressions). `list` builds the
+  template-data slice bound to a rest mixin parameter.
 - No JavaScript expression is translated: object/array literals, closures,
   statements and JS operators are outside the subset and diagnosed.
 - Unescaped output is explicit, never a default: `!{expr}` and `!= expr`
@@ -341,7 +342,7 @@ Lua L2/L3 work) that will add it.
 | `while expr` | deferred | m-6 TASK-20 evaluation; no Go template equivalent |
 | `case expr` / `when` / `default` | yes | server-side equality chain over one captured value: `{{ $v := expr }}{{ if eq $v (...) }}`; string/int/bool values, several `when` branches, optional `default`, nested `case`; Go equality via `eq` (no JavaScript fallthrough or coercion); a case needs at least one `when`; malformed shapes are source-located diagnostics |
 | mixins with args | yes | inline expansion with scoped `$param := arg` |
-| rest mixin parameters `...args` | deferred | m-6 TASK-14; source-located diagnostic |
+| rest mixin parameters `...args` | yes | trailing `...rest` binds zero or more trailing arguments to a template-data list via `list`; arity and malformed-rest errors are source-located diagnostics |
 | mixin blocks | yes | caller indented content renders at bare `block`; `if block` / `unless block` folded at compile time (plain `else` only); nested and forwarded blocks, and `block` inside `each`/`if`; a call-site block for a mixin without `block` is ignored as in Pug; no JavaScript |
 | includes | yes | compile-time inlining; `.pug`/`.jade` parsed; `.js`, `.css`, `.tpl`, `.md` copied verbatim |
 | `extends` / `block` / `append` / `prepend` | yes | compile-time block composition |
@@ -882,7 +883,7 @@ rewrites.
 
 ## 10. Open questions
 
-Deferred Pug feature questions are tracked in m-6 TASK-14..TASK-20; TASK-13 is
+Deferred Pug feature questions are tracked in m-6 TASK-15..TASK-20; TASK-13 is
 m-7 Lua L2/L3 work. This list is limited to decisions that still affect the
 supported v1 compiler.
 

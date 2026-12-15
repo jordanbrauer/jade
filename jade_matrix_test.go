@@ -276,6 +276,26 @@ var supportMatrixEvidence = []matrixEvidence{
 		want:    []string{`<span class="badge-new">new</span>`},
 	},
 	{
+		// A trailing rest parameter receives zero, one or many trailing
+		// arguments as template data, including alongside fixed parameters.
+		// The fixture is executed on the server; no JavaScript is emitted.
+		feature: featureMixinRest,
+		fixture: "matrix/mixin-rest.pug",
+		data:    matrixData(),
+		want: []string{
+			`<ul id="zero"></ul>`,
+			`<ul id="one"><li>Ada</li></ul>`,
+			`<ul id="many"><li>a</li><li>b</li><li>c</li></ul>`,
+			`<ul id="mixed"><li>Ada</li><li>3</li><li>one</li></ul>`,
+			`<ul id="ternary"><li>many</li></ul>`,
+			`<p class="chip-label">Tags</p><p class="chip-count">3</p><p class="chip-first">Ada</p>`,
+			`<span class="chip">Ada</span><span class="chip">two</span><span class="chip">three</span>`,
+			`<p class="only-count">0</p>`,
+			`<p class="only-count">2</p>`,
+		},
+		notEmitted: []string{"<script", "javascript:", "function", "=>"},
+	},
+	{
 		// Caller indented content renders at the definition's `block`
 		// placeholder, `if block` presence tests are folded on the server, and
 		// nested, forwarded and repeated blocks resolve per use. The fixture
