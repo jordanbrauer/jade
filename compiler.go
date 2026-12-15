@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/loader"
 )
 
 // Compiler compiles Pug templates to html/template source, resolving include
@@ -47,7 +49,7 @@ func WithDir(dir string) Option {
 type httpFileSystem struct{ hfs http.FileSystem }
 
 func (h httpFileSystem) Open(name string) (fs.File, error) {
-	return h.hfs.Open(fsPath(name))
+	return h.hfs.Open(loader.FSPath(name))
 }
 
 // New builds an FS-aware compiler. Templates are named relative to the
@@ -70,12 +72,8 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 // *jade.Error; a failed compile returns no source.
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
 	t := newTree(c.path(name))
-	t.fsys = c.fsys
 	t.mode = c.mode
-	if c.filters != nil {
-		t.filters = c.filters
-	}
-	return compileTree(t, source)
+	return compileTree(t, newLoader(c.fsys, c.mode, c.filters), source)
 }
 
 // Preprocess is a Preprocessor-compatible method: it has the
@@ -88,15 +86,15 @@ func (c *Compiler) Preprocess(name string, source []byte) (string, error) {
 // path resolves a caller template name against the compiler root.
 func (c *Compiler) path(name string) string {
 	if c.dir == "." {
-		return pathKey(name)
+		return loader.PathKey(name)
 	}
-	return pathKey(path.Join(c.dir, name))
+	return loader.PathKey(path.Join(c.dir, name))
 }
 
 // cleanDir normalises a compiler root into a slash-separated path inside the
 // filesystem. An empty or root directory becomes ".".
 func cleanDir(dir string) string {
-	p := strings.TrimPrefix(pathKey(dir), "/")
+	p := strings.TrimPrefix(loader.PathKey(dir), "/")
 	if p == "" || p == "." {
 		return "."
 	}

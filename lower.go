@@ -1,10 +1,10 @@
 package jade
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/jordanbrauer/jade/internal/ast"
+	"github.com/jordanbrauer/jade/internal/parser"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
@@ -105,7 +105,7 @@ func (l *lowerer) expandCall(c *ast.MixinCall) *ast.Mixin {
 	c.Block = l.expandNodes(c.Block)
 
 	rawCodes := append([]string(nil), c.AttrCode...)
-	codes, restArgs, declRest, err := resolveMixinArgs(c.Name, def, rawCodes)
+	codes, restArgs, declRest, err := parser.ResolveMixinArgs(c.Name, def, rawCodes)
 	if err != nil {
 		l.tree.failAt(c.Origin(), c.Offset(), "%s", err)
 	}
@@ -126,48 +126,6 @@ func (l *lowerer) expandCall(c *ast.MixinCall) *ast.Mixin {
 	expanded.Nodes = l.expandNodes(expanded.Nodes)
 	l.resolveBlocks(expanded)
 	return expanded
-}
-
-// resolveMixinArgs checks call arity and fills fixed/default/rest argument
-// expressions. It runs during parsing to preserve parse-time diagnostic order
-// and again (without surprising errors) while expanding the call in lowering.
-func resolveMixinArgs(name string, def *ast.Mixin, rawCodes []string) (codes, restArgs []string, declRest bool, err error) {
-	use := len(rawCodes)
-	fixedCount := len(def.AttrName)
-	declRest = fixedCount > 0 && strings.HasPrefix(def.AttrName[fixedCount-1], "...")
-	if declRest {
-		fixedCount--
-	}
-
-	minArgs := 0
-	for i := 0; i < fixedCount; i++ {
-		if def.AttrName[i] == def.AttrCode[i] {
-			minArgs = i + 1
-		}
-	}
-	if use < minArgs {
-		return nil, nil, false, fmt.Errorf("mixin %q needs at least %d argument(s), got %d", name, minArgs, use)
-	}
-	if !declRest && use > fixedCount {
-		return nil, nil, false, fmt.Errorf("mixin %q accepts at most %d argument(s), got %d", name, fixedCount, use)
-	}
-
-	codes = make([]string, fixedCount)
-	for i := 0; i < fixedCount; i++ {
-		if i < use {
-			codes[i] = rawCodes[i]
-			continue
-		}
-		if def.AttrName[i] != def.AttrCode[i] {
-			codes[i] = def.AttrCode[i]
-		} else {
-			codes[i] = `""`
-		}
-	}
-	if declRest && use > fixedCount {
-		restArgs = append(restArgs, rawCodes[fixedCount:]...)
-	}
-	return codes, restArgs, declRest, nil
 }
 
 // resolveNamedBlocks replaces every named block node with the final prepend,
@@ -273,68 +231,6 @@ func normalizeTagAttrs(l *ast.Tag) {
 	}
 }
 
-// validateDefinition checks a mixin definition's block-presence shapes and
-// rest parameter spelling before any use is expanded.
-func (l *lowerer) validateDefinition(def *ast.Mixin) {
-	declared := make(map[string]bool, len(def.AttrName))
-	for _, name := range def.AttrName {
-		declared[strings.TrimLeft(name, ".")] = true
-	}
-	l.validateBlockPresence(def.Nodes, declared)
-	for i, name := range def.AttrName {
-		if !strings.HasPrefix(name, "...") {
-			continue
-		}
-		if i != len(def.AttrName)-1 {
-			l.tree.failAt(def.Origin(), def.Offset(), "rest mixin parameter %q must be the last parameter", name)
-		}
-		if strings.TrimLeft(name, ".") == "" {
-			l.tree.failAt(def.Origin(), def.Offset(), "rest mixin parameter needs a name after '...'")
-		}
-		if def.AttrCode[i] != name {
-			l.tree.failAt(def.Origin(), def.Offset(), "rest mixin parameter %q cannot have a default value", name)
-		}
-	}
-}
-
-// validateBlockPresence rejects an `else if block` shape inside a mixin
-// definition. The presence test is folded per call site, so an else-if chain
-// after it cannot be emitted; a `block` binding in scope keeps its ordinary
-// meaning, so the shape is only a diagnostic when `block` is the placeholder.
-func (l *lowerer) validateBlockPresence(ns []ast.Node, declared map[string]bool) {
-	for _, n := range ns {
-		switch v := n.(type) {
-		case *ast.Cond:
-			inner := declared
-			if v.CondType == syntax.TokenFor || v.CondType == syntax.TokenEach || v.CondType == syntax.TokenForIfNotContain {
-				if key, val, _, ok := v.ParseForArgs(); ok {
-					inner = declareNames(declared, key, val)
-				}
-			}
-			l.validateBlockPresence(v.Nodes, inner)
-		case *ast.List:
-			l.validateBlockPresence(v.Nodes, declared)
-		case *ast.Tag:
-			l.validateBlockPresence(v.Nodes, declared)
-		case *ast.Case:
-			for _, br := range v.Branches {
-				l.validateBlockPresence(br.Nodes, declared)
-			}
-			l.validateBlockPresence(v.Default, declared)
-		case *ast.Mixin:
-			l.validateBlockPresence(v.Block, declared)
-		case *ast.MixinCall:
-			l.validateBlockPresence(v.Block, declared)
-		case *ast.MixinBlock:
-			l.validateBlockPresence(v.Nodes, declared)
-		case *ast.Code:
-			if v.CodeType == syntax.TokenElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
-				l.tree.failAt(v.Origin(), v.Offset(), "`else if block` is not supported; write a separate `if block` or a plain `else`")
-			}
-		}
-	}
-}
-
 // resolveBlocks links the bare `block` placeholders of one mixin use to the
 // caller's indented content and folds its `if block` / `unless block` tests.
 func (l *lowerer) resolveBlocks(m *ast.Mixin) {
@@ -369,9 +265,9 @@ func (l *lowerer) resolveBlockNodes(ns []ast.Node, owner *ast.Mixin, declared ma
 			inner := declared
 			if v.CondType == syntax.TokenFor || v.CondType == syntax.TokenEach || v.CondType == syntax.TokenForIfNotContain {
 				if key, val, _, ok := v.ParseForArgs(); ok {
-					inner = declareNames(declared, key, val)
+					inner = parser.DeclareNames(declared, key, val)
 				}
-			} else if isBlockPresence(v.Cond) && (v.CondType == syntax.TokenIf || v.CondType == syntax.TokenUnless) && !declared["block"] {
+			} else if parser.IsBlockPresence(v.Cond) && (v.CondType == syntax.TokenIf || v.CondType == syntax.TokenUnless) && !declared["block"] {
 				out = append(out, l.resolveBlockPresence(v, owner, declared)...)
 				continue
 			}
@@ -393,36 +289,13 @@ func (l *lowerer) resolveBlockNodes(ns []ast.Node, owner *ast.Mixin, declared ma
 			v.Block = l.resolveBlockNodes(v.Block, owner, declared)
 			body := declared
 			for _, name := range v.AttrName {
-				body = declareNames(body, strings.TrimLeft(name, "."))
+				body = parser.DeclareNames(body, strings.TrimLeft(name, "."))
 			}
 			v.Nodes = l.resolveBlockNodes(v.Nodes, v, body)
 			out = append(out, v)
 		default:
 			out = append(out, n)
 		}
-	}
-	return out
-}
-
-// declareNames returns a child scope set with names added. Copy-on-write keeps a
-// loop body's declarations from leaking into its siblings; a nil set is created
-// on demand.
-func declareNames(declared map[string]bool, names ...string) map[string]bool {
-	out := declared
-	copied := false
-	for _, name := range names {
-		if name == "" || name == "_" || out[name] {
-			continue
-		}
-		if !copied {
-			next := make(map[string]bool, len(declared)+1)
-			for k, v := range declared {
-				next[k] = v
-			}
-			out = next
-			copied = true
-		}
-		out[name] = true
 	}
 	return out
 }
@@ -460,9 +333,4 @@ func splitBlockPresence(ns []ast.Node) (body, other []ast.Node, otherIsElseIf bo
 		}
 	}
 	return ns, nil, false
-}
-
-// isBlockPresence reports whether cond is Pug's bare `block` presence test.
-func isBlockPresence(cond string) bool {
-	return strings.TrimSpace(cond) == "block"
 }

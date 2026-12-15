@@ -33,11 +33,6 @@ func WithOutputMode(mode OutputMode) Option {
 	}
 }
 
-// isXML reports whether this tree is compiled in XML output mode.
-func (t *tree) isXML() bool {
-	return t != nil && t.mode == OutputXML
-}
-
 // validXMLElementName restricts element names to what html/template's tag
 // tokenizer treats as a real tag: an ASCII letter followed by ASCII name
 // characters. html/template escapes other spellings (_ok, 1a, non-ASCII) into

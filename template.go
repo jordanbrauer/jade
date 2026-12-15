@@ -4,9 +4,11 @@ package jade
 import (
 	"bytes"
 	"io"
+	"io/fs"
 	"net/http"
 
 	"github.com/jordanbrauer/jade/internal/emit"
+	"github.com/jordanbrauer/jade/internal/loader"
 )
 
 /*
@@ -41,13 +43,25 @@ Output:
 	<!DOCTYPE html><html><body><p>Hello jade!</p></body></html>
 */
 func Parse(fname string, text []byte) (string, error) {
-	return compileTree(newTree(fname), text)
+	return compileTree(newTree(fname), newLoader(nil, OutputHTML, nil), text)
 }
 
-// compileTree parses source into t, runs the binding pass and returns the
-// emitted html/template source. A failure returns no source at all.
-func compileTree(t *tree, text []byte) (string, error) {
-	if _, err := t.Parse(text); err != nil {
+// newLoader builds the internal loader for one compile configuration.
+func newLoader(fsys fs.FS, mode OutputMode, filters map[string]Filter) *loader.Loader {
+	return loader.New(loader.Config{
+		FS:       fsys,
+		TabSize:  TabSize,
+		XML:      mode == OutputXML,
+		Filters:  filterLookup(filters),
+		ReadFile: ReadFunc,
+	})
+}
+
+// compileTree loads source into t through the internal parser/loader, runs the
+// lowering and binding passes, and returns the emitted html/template source. A
+// failure returns no source at all.
+func compileTree(t *tree, l *loader.Loader, text []byte) (string, error) {
+	if err := t.load(l, text); err != nil {
 		return "", err
 	}
 	var out bytes.Buffer
@@ -77,24 +91,25 @@ func ParseFile(fname string) (string, error) {
 }
 
 // ParseWithFileSystem parse in context of a http.FileSystem (supports embedded files)
-func ParseWithFileSystem(fname string, text []byte, fs http.FileSystem) (str string, err error) {
-	outTpl := newTree(fname)
-	if fs != nil {
-		outTpl.fsys = httpFileSystem{fs}
+func ParseWithFileSystem(fname string, text []byte, hfs http.FileSystem) (str string, err error) {
+	var fsys fs.FS
+	if hfs != nil {
+		fsys = httpFileSystem{hfs}
 	}
-	return compileTree(outTpl, text)
+	return compileTree(newTree(fname), newLoader(fsys, OutputHTML, nil), text)
 }
 
 // ParseFileFromFileSystem parse template file in context of a http.FileSystem (supports embedded files)
-func ParseFileFromFileSystem(fname string, fs http.FileSystem) (str string, err error) {
-	if fs == nil {
+func ParseFileFromFileSystem(fname string, hfs http.FileSystem) (str string, err error) {
+	if hfs == nil {
 		return ParseFile(fname)
 	}
-	text, err := readFile(fname, httpFileSystem{fs})
+	l := newLoader(httpFileSystem{hfs}, OutputHTML, nil)
+	text, err := l.ReadFile(fname)
 	if err != nil {
 		return "", err
 	}
-	return ParseWithFileSystem(fname, text, fs)
+	return compileTree(newTree(fname), l, text)
 }
 
 // emit runs lowering, binding and post-bind finalization, then writes the tree's

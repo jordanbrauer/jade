@@ -10,7 +10,8 @@ import (
 // each/range nodes again instead of emitting the unbound fallback.
 func TestBindAfterReparse(t *testing.T) {
 	tr := newTree("reparse")
-	if _, err := tr.Parse([]byte("ul\n  each val in Items\n    li= val")); err != nil {
+	l := newLoader(nil, OutputHTML, nil)
+	if err := tr.load(l, []byte("ul\n  each val in Items\n    li= val")); err != nil {
 		t.Fatalf("first parse: %v", err)
 	}
 	var first bytes.Buffer
@@ -22,7 +23,7 @@ func TestBindAfterReparse(t *testing.T) {
 		t.Fatalf("first emit = %q, want %q", got, wantFirst)
 	}
 
-	if _, err := tr.Parse([]byte("ul\n  each item in Items\n    li= item")); err != nil {
+	if err := tr.load(l, []byte("ul\n  each item in Items\n    li= item")); err != nil {
 		t.Fatalf("second parse: %v", err)
 	}
 	var second bytes.Buffer
