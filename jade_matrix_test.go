@@ -18,9 +18,10 @@ import (
 const mixedAttrsFixture = "matrix/mixed-attrs.pug"
 
 // Matrix feature names. Each constant is the exact first cell of a row in the
-// PLAN.md §4.4 v1 support matrix. The support matrix is parsed from PLAN.md by
-// TestSupportMatrixCoverage, and every deferred/rejected feature is tied to
-// the deferred task named in that row's notes (m-6, or m-7 for L2/L3).
+// docs/compatibility.md v1 support matrix. The support matrix is parsed from
+// docs/compatibility.md by TestSupportMatrixCoverage, and every deferred/
+// rejected feature is tied to the deferred task named in that row's notes
+// (m-6, or m-7 for L2/L3).
 const (
 	featureDoctype              = "`doctype html` and XHTML/legacy variants"
 	featureTags                 = "tags, nested indentation"
@@ -633,7 +634,7 @@ func TestMixinArgumentInterpolationStaysLiteral(t *testing.T) {
 	}
 }
 
-// supportRow is one parsed PLAN.md §4.4 matrix row.
+// supportRow is one parsed docs/compatibility.md matrix row.
 type supportRow struct {
 	feature string
 	status  string
@@ -644,7 +645,7 @@ type supportRow struct {
 // the documentation and the compiler drift apart.
 func parseSupportMatrix(t *testing.T) []supportRow {
 	t.Helper()
-	path := filepath.Join(repoRoot(t), "PLAN.md")
+	path := filepath.Join(repoRoot(t), "docs", "compatibility.md")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
@@ -652,13 +653,13 @@ func parseSupportMatrix(t *testing.T) []supportRow {
 	lines := strings.Split(string(data), "\n")
 	start := -1
 	for i, line := range lines {
-		if strings.TrimSpace(line) == "### 4.4 v1 support matrix" {
+		if strings.TrimSpace(line) == "## v1 support matrix" {
 			start = i
 			break
 		}
 	}
 	if start < 0 {
-		t.Fatalf("%s has no §4.4 v1 support matrix heading", path)
+		t.Fatalf("%s has no ## v1 support matrix heading", path)
 	}
 
 	var rows []supportRow
@@ -685,9 +686,23 @@ func parseSupportMatrix(t *testing.T) []supportRow {
 		})
 	}
 	if len(rows) == 0 {
-		t.Fatalf("%s §4.4 has no matrix rows", path)
+		t.Fatalf("%s has no matrix rows", path)
 	}
 	return rows
+}
+
+// TestCompatibilityMatrixLinks proves the public compatibility document is
+// discoverable from both the README and PLAN.
+func TestCompatibilityMatrixLinks(t *testing.T) {
+	for _, name := range []string{"README.md", "PLAN.md"} {
+		data, err := os.ReadFile(filepath.Join(repoRoot(t), name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if !strings.Contains(string(data), "docs/compatibility.md") {
+			t.Errorf("%s does not link docs/compatibility.md", name)
+		}
+	}
 }
 
 // taskRef matches the deferred task link required in a deferred/rejected row.

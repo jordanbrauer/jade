@@ -764,8 +764,9 @@ compiler := jade.New(fsys,
   JavaScript is executed.
 
 The executable fixtures are `testdata/matrix/filter-markdown.pug` (the filters
-row in PLAN.md §4.4) and `testdata/unsupported/filter-unknown.pug`
-(unknown-filter diagnostic), backed by `jade_filter_test.go`.
+row in [`compatibility.md`](compatibility.md)) and
+`testdata/unsupported/filter-unknown.pug` (unknown-filter diagnostic), backed
+by `jade_filter_test.go`.
 
 ## Includes and extends
 
@@ -841,6 +842,7 @@ result with stdlib `html/template`, and execute it with fixture data.
 
 ## Cross-references
 
+- Compatibility matrix: [`compatibility.md`](compatibility.md)
 - Design and support matrix: [`PLAN.md`](../PLAN.md)
 - Fixture suite: [`README.md`](../README.md#executable-fixture-suite)
 - Decision map: [`decision-map.md`](decision-map.md)

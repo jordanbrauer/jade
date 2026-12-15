@@ -440,6 +440,9 @@ ternary helpers (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`),
 
 ## Supported subset and limitations
 
+The tested, row-by-row Pug 3 compatibility matrix is
+[`docs/compatibility.md`](docs/compatibility.md). Summary:
+
 Supported:
 
 - HTML doctypes and legacy/XHTML doctype variants; XML doctype in XML mode.
@@ -547,11 +550,24 @@ go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
 CI runs gofmt, vet, build, and `go test -race ./...` on pushes and pull
 requests without `UPDATE_SNAPSHOTS`, so snapshots are never updated in CI.
 
+## Releasing
+
+Releases are semantic-version Git tags pushed to this repository; Go module
+consumers install them through the Go module proxy. See
+[`docs/releasing.md`](docs/releasing.md) for the standalone tag, push, proxy
+verification, and optional GitHub Release steps. The tag-triggered
+`.github/workflows/release.yml` workflow validates the tag, repeats the gates,
+and creates a GitHub Release with notes.
+
 More design detail:
 
+- [`docs/compatibility.md`](docs/compatibility.md) — tested Pug 3 compatibility
+  matrix.
 - [`docs/compiler-api.md`](docs/compiler-api.md) — compiler API, expression,
   attribute, filter, XML, and escaping contracts.
 - [`PLAN.md`](PLAN.md) — supported subset, architecture, and deferred work.
+- [`docs/releasing.md`](docs/releasing.md) — repeatable semantic-version release
+  instructions.
 - [`docs/decision-map.md`](docs/decision-map.md) — decision status and
   rationale.
 - `.backlog/` — implemented and deferred compiler work.
@@ -559,7 +575,12 @@ More design detail:
 ## Provenance and license
 
 This repository is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
-at `2a11849` (2023). The upstream `LICENSE.md` is preserved (BSD 3-Clause).
+at `2a11849` (2023). The upstream [`LICENSE.md`](LICENSE.md) is preserved
+unchanged (BSD 3-Clause, Copyright (c) 2015, Joker). See [`NOTICE`](NOTICE) for
+full provenance and third-party notices, including the local formatter in
+`example/v1.0/internal/pretty` adapted from `github.com/Joker/hpp` v1.0.0
+under its own BSD 3-Clause license.
+
 The fork keeps the compile-to-`html/template` architecture, replaces the
 expression/scope/emission layers, retires the Go-codegen command and fixtures,
 and adds executable tests, FS-aware compilation, diagnostics, filters, XML

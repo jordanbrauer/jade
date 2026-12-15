@@ -335,9 +335,9 @@ var upstreamFixtures = []upstreamFixture{
 // wantFile defaults to path; set it when the diagnostic is raised in an
 // included or extended file rather than in the entry template.
 //
-// feature names the exact PLAN.md §4.4 matrix row for a deferred/rejected
-// construct and task names the deferred task that row links (m-6, or m-7 for
-// Lua L2/L3). Malformed input and
+// feature names the exact docs/compatibility.md matrix row for a
+// deferred/rejected construct and task names the deferred task that row links
+// (m-6, or m-7 for Lua L2/L3). Malformed input and
 // include resolution failures leave both empty; TestSupportMatrixCoverage
 // keeps the deferred/rejected pairs complete and honest.
 type unsupportedFixture struct {

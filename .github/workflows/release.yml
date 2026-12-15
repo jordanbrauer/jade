@@ -1,0 +1,89 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Validate semantic-version tag
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [[ ! "${tag}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "tag ${tag} is not a semantic version (vMAJOR.MINOR.PATCH[-prerelease])" >&2
+            exit 1
+          fi
+
+          major="${BASH_REMATCH[1]}"
+          module="$(go list -m)"
+          case "${major}" in
+            0|1)
+              expected="github.com/jordanbrauer/jade"
+              ;;
+            *)
+              expected="github.com/jordanbrauer/jade/v${major}"
+              ;;
+          esac
+          if [[ "${module}" != "${expected}" ]]; then
+            echo "tag ${tag} requires module path ${expected}, but go.mod declares ${module}" >&2
+            exit 1
+          fi
+
+      - name: gofmt
+        run: |
+          diff=$(gofmt -l .)
+          if [ -n "$diff" ]; then
+            echo "unformatted files:"
+            echo "$diff"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: build
+        run: go build ./...
+
+      - name: test
+        run: go test -race -count=1 ./...
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "release ${TAG} already exists; skipping"
+            exit 0
+          fi
+
+          notes="$(printf "Install this module release through the Go module proxy:\n\n\`\`\`bash\ngo get github.com/jordanbrauer/jade@%s\n\`\`\`" "${TAG}")"
+          args=(
+            --verify-tag
+            --title "jade ${TAG}"
+            --notes "${notes}"
+            --generate-notes
+          )
+          if [[ "${TAG}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${TAG}" "${args[@]}"

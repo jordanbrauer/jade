@@ -1,0 +1,29 @@
+jade — provenance and third-party notices
+=========================================
+
+This repository is a fork of Joker/jade:
+
+  Upstream: https://github.com/Joker/jade
+  Baseline: commit 2a11849 (2023)
+
+The upstream license is preserved unchanged in LICENSE.md: BSD 3-Clause,
+Copyright (c) 2015, Joker. The fork's source is distributed under the same
+BSD 3-Clause terms in LICENSE.md.
+
+The fork keeps the compile-to-html/template architecture and replaces the
+parser, expression/scope handling, emitter, tests, and documentation over time;
+upstream fixes are best-effort cherry-picks rather than a merge obligation.
+
+Inlined formatter
+-----------------
+
+example/v1.0/internal/pretty is adapted from github.com/Joker/hpp v1.0.0
+(print.go), Copyright (c) 2018, under the BSD 3-Clause License. Only the
+PrPrint behavior used by the examples is kept locally. The upstream license
+text is reproduced in example/v1.0/internal/pretty/LICENSE.
+
+Other preserved headers
+-----------------------
+
+Individual source files retain their original copyright headers; for example,
+internal/lexer/lexer.go carries the upstream Go Authors BSD-style header.
