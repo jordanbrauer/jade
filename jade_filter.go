@@ -1,14 +1,9 @@
 package jade
 
 import (
-	"bytes"
-	"errors"
-	"fmt"
 	"html/template"
-	"strings"
 
-	"github.com/jordanbrauer/jade/internal/parser"
-	"github.com/yuin/goldmark"
+	"github.com/jordanbrauer/jade/internal/compile"
 )
 
 // FilterInput is the compile-time input to a server-side Pug filter. A filter
@@ -49,9 +44,9 @@ func WithFilter(name string, filter Filter) Option {
 			return
 		}
 		if c.filters == nil {
-			c.filters = defaultFilterRegistry()
+			c.filters = compile.DefaultFilters()
 		}
-		c.filters[name] = filter
+		c.filters[name] = adaptFilter(filter)
 	}
 }
 
@@ -64,59 +59,20 @@ func WithFilters(filters map[string]Filter) Option {
 			return
 		}
 		if c.filters == nil {
-			c.filters = defaultFilterRegistry()
+			c.filters = compile.DefaultFilters()
 		}
 		for name, filter := range filters {
 			if name == "" || filter == nil {
 				continue
 			}
-			c.filters[name] = filter
+			c.filters[name] = adaptFilter(filter)
 		}
 	}
 }
 
-// defaultFilterRegistry returns a fresh per-compiler registry holding the
-// built-in server-side filters. Returning a new map on every call keeps the
-// registry free of mutable global state: one compiler cannot change another's
-// filters.
-func defaultFilterRegistry() map[string]Filter {
-	return map[string]Filter{
-		"markdown": markdownFilter,
-	}
-}
-
-// markdownFilter renders a :markdown block with goldmark's default CommonMark
-// parser and HTML renderer. Goldmark runs in its safe mode, so raw HTML in the
-// Markdown source is omitted rather than passed through as executable markup.
-// There are no arguments or subfilters for :markdown.
-func markdownFilter(in FilterInput) (template.HTML, error) {
-	if in.Subfilter != "" {
-		return "", errors.New("does not accept a subfilter")
-	}
-	if strings.TrimSpace(in.Args) != "" {
-		return "", errors.New("does not accept arguments")
-	}
-	var out bytes.Buffer
-	if err := goldmark.New().Convert([]byte(in.Body), &out); err != nil {
-		return "", fmt.Errorf("render Markdown: %w", err)
-	}
-	return template.HTML(out.String()), nil
-}
-
-// filterLookup adapts the compiler's public filter registry to the narrow
-// parser filter-lookup boundary.
-func filterLookup(filters map[string]Filter) parser.FilterLookup {
-	if filters == nil {
-		filters = defaultFilterRegistry()
-	}
-	return func(name string) (parser.Filter, bool) {
-		f, ok := filters[name]
-		if !ok || f == nil {
-			return nil, false
-		}
-		return func(in parser.FilterInput) (string, error) {
-			html, err := f(FilterInput{Body: in.Body, Args: in.Args, Subfilter: in.Subfilter})
-			return string(html), err
-		}, true
+// adaptFilter adapts a public Filter to the internal compile filter boundary.
+func adaptFilter(f Filter) compile.Filter {
+	return func(in compile.FilterInput) (template.HTML, error) {
+		return f(FilterInput{Body: in.Body, Args: in.Args, Subfilter: in.Subfilter})
 	}
 }

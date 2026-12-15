@@ -2,11 +2,8 @@ package jade
 
 import (
 	"io/fs"
-	"net/http"
-	"path"
-	"strings"
 
-	"github.com/jordanbrauer/jade/internal/loader"
+	"github.com/jordanbrauer/jade/internal/compile"
 )
 
 // Compiler compiles Pug templates to html/template source, resolving include
@@ -22,7 +19,7 @@ import (
 type Compiler struct {
 	fsys    fs.FS
 	dir     string
-	filters map[string]Filter
+	filters map[string]compile.Filter
 	mode    OutputMode
 }
 
@@ -39,17 +36,11 @@ type Option func(*Compiler)
 // (views/pages/home.pug).
 func WithDir(dir string) Option {
 	return func(c *Compiler) {
-		c.dir = cleanDir(dir)
+		if dir == "" {
+			dir = "."
+		}
+		c.dir = dir
 	}
-}
-
-// httpFileSystem adapts the legacy http.FileSystem API to io/fs so the
-// package-level ParseWithFileSystem entry points share the compiler's include
-// resolution. name is normalised the same way as any other template path.
-type httpFileSystem struct{ hfs http.FileSystem }
-
-func (h httpFileSystem) Open(name string) (fs.File, error) {
-	return h.hfs.Open(loader.FSPath(name))
 }
 
 // New builds an FS-aware compiler. Templates are named relative to the
@@ -58,7 +49,7 @@ func (h httpFileSystem) Open(name string) (fs.File, error) {
 // filesystem. A nil filesystem falls back to the OS filesystem, matching the
 // package-level Parse API.
 func New(fsys fs.FS, opts ...Option) *Compiler {
-	c := &Compiler{fsys: fsys, dir: ".", filters: defaultFilterRegistry()}
+	c := &Compiler{fsys: fsys, dir: ".", filters: compile.DefaultFilters()}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(c)
@@ -71,9 +62,18 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 // compiler's filesystem. It returns valid html/template source or a
 // *jade.Error; a failed compile returns no source.
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
-	t := newTree(c.path(name))
-	t.mode = c.mode
-	return compileTree(t, newLoader(c.fsys, c.mode, c.filters), source)
+	out, err := compile.Compile(compile.Config{
+		FS:       c.fsys,
+		Dir:      c.dir,
+		Filters:  c.filters,
+		TabSize:  TabSize,
+		ReadFile: ReadFunc,
+		Emit:     emitConfig(c.mode),
+	}, name, source)
+	if err != nil {
+		return "", convertError(err)
+	}
+	return out, nil
 }
 
 // Preprocess is a Preprocessor-compatible method: it has the
@@ -81,22 +81,4 @@ func (c *Compiler) Compile(name string, source []byte) (string, error) {
 // can be bound directly to a view engine's preprocessor hook.
 func (c *Compiler) Preprocess(name string, source []byte) (string, error) {
 	return c.Compile(name, source)
-}
-
-// path resolves a caller template name against the compiler root.
-func (c *Compiler) path(name string) string {
-	if c.dir == "." {
-		return loader.PathKey(name)
-	}
-	return loader.PathKey(path.Join(c.dir, name))
-}
-
-// cleanDir normalises a compiler root into a slash-separated path inside the
-// filesystem. An empty or root directory becomes ".".
-func cleanDir(dir string) string {
-	p := strings.TrimPrefix(loader.PathKey(dir), "/")
-	if p == "" || p == "." {
-		return "."
-	}
-	return p
 }

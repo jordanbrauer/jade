@@ -1,8 +1,11 @@
 package jade
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/compile"
 )
 
 // Error is a source-located compiler diagnostic.
@@ -47,3 +50,17 @@ func (e *Error) Error() string {
 
 // Unwrap exposes the underlying cause, if any.
 func (e *Error) Unwrap() error { return e.Err }
+
+// convertError adapts an internal compile diagnostic to the public *Error
+// contract, preserving name, source position, message and unwrap cause. Other
+// errors (for example legacy file reads) are returned unchanged.
+func convertError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ce *compile.Error
+	if errors.As(err, &ce) {
+		return &Error{Name: ce.Name, Line: ce.Line, Col: ce.Col, Msg: ce.Msg, Err: ce.Err}
+	}
+	return err
+}

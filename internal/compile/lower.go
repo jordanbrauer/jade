@@ -1,9 +1,10 @@
-package jade
+package compile
 
 import (
 	"strings"
 
 	"github.com/jordanbrauer/jade/internal/ast"
+	"github.com/jordanbrauer/jade/internal/emit"
 	"github.com/jordanbrauer/jade/internal/parser"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
@@ -53,7 +54,7 @@ func (t *tree) finalize() {
 	l := &lowerer{tree: t}
 	t.Root.Nodes = l.resolveNamedBlocks(t.Root.Nodes, map[string]bool{})
 	l.normalizeAttrs(t.Root.Nodes)
-	if t.mode == OutputXML {
+	if t.emitCfg.OutputMode == emit.OutputXML {
 		t.validateXML(t.Root.Nodes)
 	}
 }

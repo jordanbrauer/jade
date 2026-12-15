@@ -1,21 +1,23 @@
-package jade
+package compile
 
 import (
 	"errors"
 	"fmt"
+	"io"
 	"unicode/utf8"
 
 	"github.com/jordanbrauer/jade/internal/ast"
 	"github.com/jordanbrauer/jade/internal/bind"
+	"github.com/jordanbrauer/jade/internal/emit"
 	"github.com/jordanbrauer/jade/internal/loader"
 	"github.com/jordanbrauer/jade/internal/parser"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
-// tree is the root compiler's per-compilation state after loading: the
-// composed syntax tree, shared block table, and lowering/binding flags. The
-// grammar itself lives in internal/parser and filesystem/include resolution in
-// internal/loader.
+// tree is the per-compilation state after loading: the composed syntax tree,
+// shared block table, explicit emit configuration and lowering/binding flags.
+// The grammar itself lives in internal/parser and filesystem/include
+// resolution in internal/loader.
 type tree struct {
 	Name   string    // name of the template represented by the tree.
 	Root   *ast.List // top-level root of the tree.
@@ -27,22 +29,22 @@ type tree struct {
 	lowered    bool // lowering pass applied; see lower()
 	bound      bool // binding pass applied; see bind()
 
-	mode OutputMode // HTML or XML output escaping/doctype conventions
+	emitCfg emit.Config // explicit format/output-mode configuration for this compile
 }
 
-// newTree allocates a new compile tree with the given name. Loading populates
-// it through the internal loader/parser pipeline.
-func newTree(name string) *tree {
+// newTree allocates a new compile tree with the given name and emit config.
+// Loading populates it through the internal loader/parser pipeline.
+func newTree(name string, cfg emit.Config) *tree {
 	return &tree{
 		Name:       name,
 		block:      map[string]*ast.List{},
 		blockOrder: &[]*ast.List{},
+		emitCfg:    cfg,
 	}
 }
 
 // load runs the internal loader/parser pipeline for source into t, replacing
-// any previous parse result and diagnostics state. It is the root bridge used
-// by the public compile entry points and the parse-reuse test.
+// any previous parse result and diagnostics state.
 func (t *tree) load(l *loader.Loader, text []byte) error {
 	t.lowered = false
 	t.bound = false
@@ -60,9 +62,9 @@ func (t *tree) load(l *loader.Loader, text []byte) error {
 	return nil
 }
 
-// convertParserError adapts an internal parser/loader diagnostic to the public
-// *jade.Error contract, preserving the name, source position, message and
-// unwrap cause.
+// convertParserError adapts an internal parser/loader diagnostic to the
+// internal compile diagnostic, preserving the name, source position, message
+// and unwrap cause. The public facade converts it to *jade.Error.
 func convertParserError(err error) error {
 	if err == nil {
 		return nil
@@ -75,8 +77,8 @@ func convertParserError(err error) error {
 }
 
 // bind applies the internal lexical binding pass once per loaded tree and
-// converts its diagnostics to the public *Error contract. Loading resets the
-// guard so a reused tree binds its new parse again.
+// converts its diagnostics to the internal compile Error contract. Loading
+// resets the guard so a reused tree binds its new parse again.
 func (t *tree) bind() error {
 	if t.bound {
 		return nil
@@ -165,4 +167,26 @@ func (t *tree) recover(errp *error) {
 	default:
 		*errp = &Error{Name: name, Msg: fmt.Sprintf("internal compiler error: %v", v)}
 	}
+}
+
+// emit runs lowering, binding and post-bind finalization, then writes the tree's
+// html/template source through internal/emit with explicit configuration.
+// Failures are source-located diagnostics: emission never panics out of the
+// package and never writes compiler error text into the template.
+func (t *tree) emit(b io.Writer) (err error) {
+	defer t.recover(&err)
+	t.lower()
+	if err := t.bind(); err != nil {
+		return err
+	}
+	t.finalize()
+	out, err := emit.Emit(t.Root, t.emitCfg)
+	if err != nil {
+		if ee, ok := err.(*emit.Error); ok {
+			return t.diagnosticAt(ee.Source, ee.Pos, "%s", ee.Msg)
+		}
+		return t.diagnostic(0, "%v", err)
+	}
+	_, err = io.WriteString(b, out)
+	return err
 }

@@ -2,13 +2,10 @@
 package jade
 
 import (
-	"bytes"
-	"io"
 	"io/fs"
 	"net/http"
 
-	"github.com/jordanbrauer/jade/internal/emit"
-	"github.com/jordanbrauer/jade/internal/loader"
+	"github.com/jordanbrauer/jade/internal/compile"
 )
 
 /*
@@ -43,32 +40,26 @@ Output:
 	<!DOCTYPE html><html><body><p>Hello jade!</p></body></html>
 */
 func Parse(fname string, text []byte) (string, error) {
-	return compileTree(newTree(fname), newLoader(nil, OutputHTML, nil), text)
+	return compileWith(packageConfig(), fname, text)
 }
 
-// newLoader builds the internal loader for one compile configuration.
-func newLoader(fsys fs.FS, mode OutputMode, filters map[string]Filter) *loader.Loader {
-	return loader.New(loader.Config{
-		FS:       fsys,
+// packageConfig captures the legacy package-level globals for one compile.
+func packageConfig() compile.Config {
+	return compile.Config{
 		TabSize:  TabSize,
-		XML:      mode == OutputXML,
-		Filters:  filterLookup(filters),
 		ReadFile: ReadFunc,
-	})
+		Emit:     emitConfig(OutputHTML),
+	}
 }
 
-// compileTree loads source into t through the internal parser/loader, runs the
-// lowering and binding passes, and returns the emitted html/template source. A
-// failure returns no source at all.
-func compileTree(t *tree, l *loader.Loader, text []byte) (string, error) {
-	if err := t.load(l, text); err != nil {
-		return "", err
+// compileWith delegates one compile to internal/compile and converts its
+// diagnostic to the public *Error contract.
+func compileWith(cfg compile.Config, name string, source []byte) (string, error) {
+	out, err := compile.Compile(cfg, name, source)
+	if err != nil {
+		return "", convertError(err)
 	}
-	var out bytes.Buffer
-	if err := t.emit(&out); err != nil {
-		return "", err
-	}
-	return out.String(), nil
+	return out, nil
 }
 
 // Preprocess compiles Pug source without a caller-supplied filesystem, which is
@@ -94,9 +85,11 @@ func ParseFile(fname string) (string, error) {
 func ParseWithFileSystem(fname string, text []byte, hfs http.FileSystem) (str string, err error) {
 	var fsys fs.FS
 	if hfs != nil {
-		fsys = httpFileSystem{hfs}
+		fsys = compile.HTTPFileSystem(hfs)
 	}
-	return compileTree(newTree(fname), newLoader(fsys, OutputHTML, nil), text)
+	cfg := packageConfig()
+	cfg.FS = fsys
+	return compileWith(cfg, fname, text)
 }
 
 // ParseFileFromFileSystem parse template file in context of a http.FileSystem (supports embedded files)
@@ -104,32 +97,11 @@ func ParseFileFromFileSystem(fname string, hfs http.FileSystem) (str string, err
 	if hfs == nil {
 		return ParseFile(fname)
 	}
-	l := newLoader(httpFileSystem{hfs}, OutputHTML, nil)
-	text, err := l.ReadFile(fname)
+	cfg := packageConfig()
+	cfg.FS = compile.HTTPFileSystem(hfs)
+	out, err := compile.CompileFile(cfg, fname)
 	if err != nil {
-		return "", err
+		return "", convertError(err)
 	}
-	return compileTree(newTree(fname), l, text)
-}
-
-// emit runs lowering, binding and post-bind finalization, then writes the tree's
-// html/template source through internal/emit with explicit configuration.
-// Failures are source-located diagnostics: emission never panics out of the
-// package and never writes compiler error text into the template.
-func (t *tree) emit(b io.Writer) (err error) {
-	defer t.recover(&err)
-	t.lower()
-	if err := t.bind(); err != nil {
-		return err
-	}
-	t.finalize()
-	out, err := emit.Emit(t.Root, emitConfig(t.mode))
-	if err != nil {
-		if ee, ok := err.(*emit.Error); ok {
-			return t.diagnosticAt(ee.Source, ee.Pos, "%s", ee.Msg)
-		}
-		return t.diagnostic(0, "%v", err)
-	}
-	_, err = io.WriteString(b, out)
-	return err
+	return out, nil
 }
