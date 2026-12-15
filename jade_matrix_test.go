@@ -96,7 +96,12 @@ func matrixData() map[string]any {
 			{"data-item": "one"},
 			{"data-item": "two"},
 		},
-		"BaseID": "base-id",
+		"BaseID":           "base-id",
+		"XMLText":          `A & B < C > D "q" 'a'`,
+		"XMLAttr":          `Tom & "Jerry" <tag>`,
+		"XMLURL":           "https://example.com/rss?a=1&b=2",
+		"XMLScriptPayload": `<script>alert(1)</script>`,
+		"XMLWhitespace":    "line1\tline2\nline3",
 	}
 }
 
@@ -107,6 +112,7 @@ func matrixData() map[string]any {
 type matrixEvidence struct {
 	feature     string
 	fixture     string // path relative to testdata/
+	xmlMode     bool   // compile with jade.WithOutputMode(jade.OutputXML)
 	data        any
 	want        []string
 	wantEmitted []string
@@ -126,6 +132,28 @@ var supportMatrixEvidence = []matrixEvidence{
 		feature: featureDoctype,
 		fixture: "matrix/doctype.pug",
 		want:    []string{`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"`},
+	},
+	{
+		// XML output mode emits doctype xml as a real processing instruction,
+		// XML-escapes static/dynamic text and attribute values (including
+		// special characters), and keeps control flow and mixin-free Pug
+		// structure on the same Go expression language. The XML declaration is
+		// not HTML-escaped and no JavaScript is executed.
+		feature: featureDoctypeXML,
+		fixture: "matrix/xml.pug",
+		xmlMode: true,
+		data:    matrixData(),
+		want: []string{
+			`<?xml version="1.0" encoding="utf-8"?>`,
+			`<title>A &amp; B &lt; C &gt; D &#34;q&#34; &#39;a&#39;</title>`,
+			`<description>Static &amp; &lt;text&gt; &#34;quoted&#34; &#39;apos&#39;</description>`,
+			`<category>Interpolated: A &amp; B &lt; C &gt; D &#34;q&#34; &#39;a&#39;</category>`,
+			`<link href="https://example.com/rss?a=1&amp;b=2" title="Tom &amp; &#34;Jerry&#34; &lt;tag&gt;" data-static="Tom &amp; &#34;Jerry&#34; &lt;tag&gt;"/>`,
+			`<item id="Tom &amp; &#34;Jerry&#34; &lt;tag&gt;" data-ws="line1&#x9;line2&#xA;line3"><title>A &amp; B &lt; C &gt; D &#34;q&#34; &#39;a&#39;</title><guid>&lt;script&gt;alert(1)&lt;/script&gt;</guid><marker>line1&#x9;line2&#xA;line3</marker><note>Tom &amp; &#34;Jerry&#34; &lt;tag&gt;</note></item>`,
+			`<item label="one"><title>one</title></item><item label="two"><title>two</title></item>`,
+			`<item label="active"><title>Ada</title></item>`,
+		},
+		notEmitted: []string{"&lt;?xml", "<script", "javascript:", "function", "=>"},
 	},
 	{
 		feature: featureTags,
@@ -438,7 +466,11 @@ func TestSupportMatrixExecution(t *testing.T) {
 	for _, tc := range supportMatrixEvidence {
 		tc := tc
 		t.Run(normaliseFeature(tc.feature)+"/"+strings.ReplaceAll(tc.fixture, "/", "_"), func(t *testing.T) {
-			emitted, rendered := compileAndExecute(t, c, fsys, tc.fixture, tc.data)
+			compiler := c
+			if tc.xmlMode {
+				compiler = jade.New(fsys, jade.WithOutputMode(jade.OutputXML))
+			}
+			emitted, rendered := compileAndExecute(t, compiler, fsys, tc.fixture, tc.data)
 			for _, want := range tc.want {
 				if !strings.Contains(rendered, want) {
 					t.Errorf("rendered %s is missing %q\n--- rendered ---\n%s\n--- emitted ---\n%s", tc.fixture, want, rendered, emitted)

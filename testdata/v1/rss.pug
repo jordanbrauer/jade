@@ -1,6 +1,6 @@
-//- html/template escapes a literal <?xml ...?> in HTML context, so the XML
-//- declaration comes from trusted fixture data. `doctype xml` is rejected with
-//- a diagnostic; see testdata/unsupported/doctype-xml.pug.
+//- html/template escapes a literal <?xml ...?> in HTML context, so this
+//- HTML-mode fixture supplies the XML declaration as trusted fixture data.
+//- XML templates should compile in XML output mode and use `doctype xml`.
 != XMLDecl
 rss(version='2.0')
   channel

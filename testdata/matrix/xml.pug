@@ -1,0 +1,18 @@
+doctype xml
+rss(version="2.0")
+  channel
+    title= XMLText
+    description Static & <text> "quoted" 'apos'
+    category Interpolated: #{XMLText}
+    link(href=XMLURL title=XMLAttr data-static='Tom & "Jerry" <tag>')
+    item(id=XMLAttr data-ws=XMLWhitespace)
+      title= XMLText
+      guid= XMLScriptPayload
+      marker= XMLWhitespace
+      note= XMLAttr
+    each entry in Items
+      item(label=entry)
+        title= entry
+    if Active
+      item(label="active")
+        title= Value

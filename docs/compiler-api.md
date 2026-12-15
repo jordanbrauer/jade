@@ -31,9 +31,10 @@ func SafeHTML(v any) template.HTML
 // includes safeHTML (needed by templates that use !{} or !=), the expression
 // helpers (add, sub, mul, div, mod, neg, pos, ternary), list (which builds the
 // template-data slice for rest mixin parameters and the base-attribute list for
-// attribute spread), and spreadAttrs (which merges and renders &attributes
-// spreads), as a fresh template.FuncMap for the caller to merge with app funcs
-// before parsing emitted source.
+// attribute spread), spreadAttrs (which merges and renders &attributes
+// spreads), and xmlText/xmlAttr (needed by XML output mode), as a fresh
+// template.FuncMap for the caller to merge with app funcs before parsing
+// emitted source.
 func RuntimeFuncMap() template.FuncMap
 ```
 
@@ -64,6 +65,18 @@ func WithFilter(name string, filter Filter) Option
 
 // WithFilters copies a set of server-side filters onto the compiler.
 func WithFilters(filters map[string]Filter) Option
+
+// OutputMode selects HTML or XML output escaping and doctype conventions.
+type OutputMode int
+
+const (
+	OutputHTML OutputMode = iota // default html/template escaping
+	OutputXML                    // XML declaration and encoding/xml escaping
+)
+
+// WithOutputMode selects the compiler output mode. It is orthogonal to the
+// single expression language: parsing, binding and expressions are unchanged.
+func WithOutputMode(mode OutputMode) Option
 
 // Compile compiles one template, resolving includes/extends through fsys.
 func (c *Compiler) Compile(name string, source []byte) (string, error)
@@ -180,7 +193,8 @@ built-ins `index` and `slice`, so those are not duplicated in the map. `list`
 builds the template-data slice bound to a rest mixin parameter (`list` with no
 arguments is an empty slice) and passes base tag attributes to `spreadAttrs`.
 `spreadAttrs` merges and renders `&attributes(...)` spreads as documented under
-Attributes.
+Attributes. `xmlText` and `xmlAttr` provide the XML escaping documented under
+[XML output](#xml-output).
 
 ### Attributes
 
@@ -516,6 +530,72 @@ escaping; the unescaped forms are an explicit escape hatch:
 - `safeHTML` is part of `RuntimeFuncMap`; a consumer that renders source using
   `!{}` or `!=` must merge it.
 
+## XML output
+
+`html/template` is HTML-contextual: it escapes a literal `<?xml ...?>`
+processing instruction, applies HTML URL/CSS/JS filters to dynamic attributes,
+and treats `script`/`style` as raw text contexts. XML output is therefore an
+explicit compiler mode, orthogonal to the single Go expression language:
+
+```go
+compiler := jade.New(fsys, jade.WithOutputMode(jade.OutputXML))
+compiled, err := compiler.Compile("feed.pug", source)
+```
+
+`OutputHTML` is the default and keeps every existing behavior unchanged.
+`OutputXML` changes only doctype and value/attribute escaping; parsing, scope
+binding, expressions, `if`/`each`/`case`, mixins, includes and `extends` are
+the same. Package-level `Parse` and `Preprocess` remain HTML mode; use a
+`Compiler` with `WithOutputMode(OutputXML)` for XML templates.
+
+Supported in XML mode:
+
+- `doctype xml` emits a real processing instruction:
+  `<?xml version="1.0" encoding="utf-8"?>` (emitted as trusted text so
+  html/template does not HTML-escape it). `doctype xml` in HTML mode, and
+  `doctype xml` with arguments in either mode, are source-located diagnostics.
+- Pug elements, nesting, shorthand, literal attributes and expressions emit
+  XML elements and quoted attributes. HTML void tag names still self-close
+  (`<link .../>`), which is well-formed XML.
+- Static Pug text and quoted attribute literals are XML-escaped at compile time
+  with `encoding/xml` rules (`&`, `<`, `>`, quotes, tabs and newlines). Dynamic
+  `= expr` and `#{expr}` text goes through the `xmlText` helper; dynamic
+  attributes are emitted as whole `name="..."` attributes through `xmlAttr`,
+  which returns `template.HTMLAttr`. Both helpers XML-escape values and mark
+  them trusted so html/template's HTML contextual escaper does not re-escape or
+  HTML-filter them. `xmlText` passes a `template.HTML` value through raw,
+  matching the explicit trusted marker; `xmlAttr` always XML-escapes its value.
+- Raw lines (`<...`) and raw includes (`.js`, `.css`, `.tpl`, `.md`) are
+  emitted as trusted raw XML fragments, so processing instructions, CDATA and
+  pre-escaped markup can be written deliberately. They are not re-parsed as
+  template actions.
+- `!=`/`!{}` and `safeHTML` remain the explicit trusted-raw escape hatch in
+  text outside RCDATA elements; the author owns XML well-formedness there. A
+  quoted attribute literal with `!=` stays author-written raw static text as in
+  HTML mode; use `=` for XML-escaped literals. Buffered `//` comments are
+  preserved as XML comments when their content contains no `--` and does not
+  end with `-`.
+
+Unsupported constructs fail with a source-located `*jade.Error` and return no
+source instead of emitting silently wrong XML:
+
+- HTML raw-text elements `script` and `style` (html/template switches to
+  JS/CSS escaping there, which is not XML escaping);
+- nested element tags, raw markup lines/includes, comments, or trusted raw
+  `!=`/`!{}` output inside `title` or `textarea` (html/template treats them as
+  RCDATA and escapes tags/raw output);
+- element names html/template would not parse as a tag (they must start with an
+  ASCII letter; use a raw XML line for other XML names);
+- filters (filter output is trusted HTML, not guaranteed well-formed XML);
+- `&attributes(...)` (attribute spread follows HTML attribute rules);
+- attribute names that are not valid XML names (for example `@click` or
+  `:class`).
+
+XML output mode requires `RuntimeFuncMap()` for `xmlText`, `xmlAttr` and
+`safeHTML`. The executable fixture is `testdata/matrix/xml.pug`, covered by
+`jade_matrix_test.go` and `jade_xml_test.go`; the rendered XML is validated
+with stdlib `encoding/xml`.
+
 ## Frontend attribute preservation (decision-15)
 
 HTMX, Alpine, and Tailwind attribute names and values are client-side syntax.
@@ -678,8 +758,9 @@ subset, frontend attribute, attribute-spread and expression coverage;
 compile-time/runtime diagnostics; `jade_filter_test.go` covers the built-in
 `:markdown` filter, per-compiler registry (`WithFilter`/`WithFilters`),
 unknown-filter and filter-error diagnostics, the retired `:go` filter, and the
-no-JavaScript/no-template-reevaluation boundary. See `README.md` for the
-fixture command.
+no-JavaScript/no-template-reevaluation boundary. `jade_xml_test.go` covers XML
+output mode, `encoding/xml` validation, escaping, composition and diagnostics.
+See `README.md` for the fixture command.
 
 ## Consumer responsibilities
 

@@ -21,6 +21,7 @@ type Compiler struct {
 	fsys    fs.FS
 	dir     string
 	filters map[string]Filter
+	mode    OutputMode
 }
 
 // Option configures a Compiler.
@@ -70,6 +71,7 @@ func New(fsys fs.FS, opts ...Option) *Compiler {
 func (c *Compiler) Compile(name string, source []byte) (string, error) {
 	t := newTree(c.path(name))
 	t.fsys = c.fsys
+	t.mode = c.mode
 	if c.filters != nil {
 		t.filters = c.filters
 	}

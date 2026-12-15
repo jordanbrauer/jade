@@ -28,11 +28,12 @@ var (
 
 	code__for_else = "{{ else }}"
 
-	code__longcode  = "{{/* %s */}}"
-	code__buffered  = "{{ %s }}"
-	code__unescaped = "{{ safeHTML (%s) }}"
-	code__else      = "{{ else }}"
-	code__else_if   = "{{ else if %s }}"
+	code__longcode     = "{{/* %s */}}"
+	code__buffered     = "{{ %s }}"
+	code__xml_buffered = "{{ xmlText (%s) }}"
+	code__unescaped    = "{{ safeHTML (%s) }}"
+	code__else         = "{{ else }}"
+	code__else_if      = "{{ else if %s }}"
 	// code__mix_block is retained for Config compatibility. Pug mixin blocks are
 	// now resolved per use into real nodes at the `block` placeholder, so no
 	// comment placeholder is emitted.

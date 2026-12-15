@@ -92,8 +92,18 @@ func (t *tree) hub(token item) (n node) {
 		case itemInclude:
 			return t.parseInclude(token)
 		case itemDoctype:
-			if strings.HasPrefix(strings.TrimSpace(token.val), "xml") {
-				t.errorfAt(token, "doctype xml is not supported; html/template escapes XML processing instructions")
+			raw := strings.TrimSpace(token.val)
+			head := raw
+			if i := strings.IndexAny(head, " \t"); i >= 0 {
+				head = head[:i]
+			}
+			if head == "xml" {
+				if raw != "xml" {
+					t.errorfAt(token, "doctype xml does not accept arguments; use `doctype xml`")
+				}
+				if !t.isXML() {
+					t.errorfAt(token, "doctype xml requires XML output mode; compile with jade.New(fsys, jade.WithOutputMode(jade.OutputXML))")
+				}
 			}
 			return t.newDoctype(token.pos, token.val)
 		case itemFilter:
@@ -114,6 +124,9 @@ func (t *tree) hub(token item) (n node) {
 // emitted through safeHTML. `:go` is always rejected because code generation is
 // retired (decision-7); an unknown filter is a source-located diagnostic.
 func (t *tree) parseFilter(tk item) node {
+	if t.isXML() {
+		t.errorfAt(tk, "filters are not supported in XML output mode: filter output is trusted HTML, not guaranteed to be well-formed XML")
+	}
 	var in FilterInput
 Loop:
 	for {
@@ -148,6 +161,12 @@ Loop:
 }
 
 func (t *tree) parseTag(tk item) node {
+	if t.isXML() {
+		switch strings.ToLower(tk.val) {
+		case "script", "style":
+			t.errorfAt(tk, "element %q is not supported in XML output mode: html/template treats it as a raw JS/CSS context and cannot XML-escape its content; use a non-script element or a raw XML line", tk.val)
+		}
+	}
 	var (
 		deep = tk.depth
 		tag  = t.newTag(tk.pos, tk.val, tk.typ)
@@ -169,6 +188,9 @@ Loop:
 			case itemAttrStart:
 				t.parseAttributes(tag, `"`)
 			case itemAttrSpread:
+				if t.isXML() {
+					t.errorfAt(token, "&attributes is not supported in XML output mode: attribute spread follows HTML attribute rules; write XML attributes explicitly")
+				}
 				expr := strings.TrimSpace(token.val)
 				if expr == "" {
 					t.errorfAt(token, "&attributes is missing an expression")
@@ -672,7 +694,10 @@ func (t *tree) parseInclude(tk item) *listNode {
 			t.errorfAtCause(tk, err, "include %q: %v", tk.val, err)
 		}
 		ln := t.newList(tk.pos)
-		ln.append(t.newText(tk.pos, bb, itemText))
+		// Raw includes are verbatim content, not escaped Pug text. Mark them
+		// like raw markup lines so XML output mode emits them as trusted raw
+		// XML while HTML output mode keeps the same passthrough emission.
+		ln.append(t.newText(tk.pos, bb, itemHTMLTag))
 		return ln
 	default:
 		t.errorfAt(tk, "include %q: file extension %q is not supported", tk.val, ext)
@@ -700,6 +725,7 @@ func (t *tree) parseSubFile(tk item) *listNode {
 	incTree.block = t.block
 	incTree.mixin = t.mixin
 	incTree.fsys = t.fsys
+	incTree.mode = t.mode
 	if t.filters != nil {
 		incTree.filters = t.filters
 	}

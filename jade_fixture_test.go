@@ -347,6 +347,7 @@ type unsupportedFixture struct {
 	wantFile string
 	wantErr  string
 	wantLine int
+	xmlMode  bool // compile with jade.WithOutputMode(jade.OutputXML)
 	feature  string
 	task     string
 }
@@ -358,7 +359,16 @@ var unsupportedFixtures = []unsupportedFixture{
 	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},
 	{path: "unsupported/filter-unknown.pug", wantErr: "unknown filter :bogus", wantLine: 2},
 	{path: "unsupported/unbuffered-code.pug", wantErr: "unbuffered code is not supported", wantLine: 1, feature: featureUnbuffered, task: "TASK-13"},
-	{path: "unsupported/doctype-xml.pug", wantErr: "doctype xml is not supported", wantLine: 1, feature: featureDoctypeXML, task: "TASK-17"},
+	{path: "unsupported/doctype-xml-html-mode.pug", wantErr: "doctype xml requires XML output mode", wantLine: 1},
+	{path: "unsupported/doctype-xml-args.pug", wantErr: "doctype xml does not accept arguments", wantLine: 1, xmlMode: true},
+	{path: "unsupported/xml-script-element.pug", wantErr: `element "script" is not supported in XML output mode`, wantLine: 3, xmlMode: true},
+	{path: "unsupported/xml-style-element.pug", wantErr: `element "style" is not supported in XML output mode`, wantLine: 3, xmlMode: true},
+	{path: "unsupported/xml-filter.pug", wantErr: "filters are not supported in XML output mode", wantLine: 3, xmlMode: true},
+	{path: "unsupported/xml-attr-spread.pug", wantErr: "&attributes is not supported in XML output mode", wantLine: 2, xmlMode: true},
+	{path: "unsupported/xml-title-nested.pug", wantErr: "nested element <b> inside <title> is not supported in XML output mode", wantLine: 4, xmlMode: true},
+	{path: "unsupported/xml-title-raw.pug", wantErr: "raw XML markup or comment inside <title> is not supported in XML output mode", wantLine: 4, xmlMode: true},
+	{path: "unsupported/xml-invalid-attr.pug", wantErr: `attribute "@click" is not a valid XML attribute name`, wantLine: 2, xmlMode: true},
+	{path: "unsupported/xml-invalid-element.pug", wantErr: `element "_ok" is not a valid XML element name`, wantLine: 2, xmlMode: true},
 	{path: "unsupported/interpolation-escape.pug", wantErr: "escaped interpolation", wantLine: 1, feature: featureEscapedInterpolation, task: "TASK-18"},
 	{path: "unsupported/attr-interpolation.pug", wantErr: "attribute-value interpolation", wantLine: 1, feature: featureAttrInterpolation, task: "TASK-19"},
 	{path: "unsupported/mixin-undeclared.pug", wantErr: `mixin "not-declared" must be declared before use`, wantLine: 1},
@@ -615,7 +625,12 @@ func TestUnsupportedFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read fixture: %v", err)
 			}
-			emitted, err := jade.Parse(file, source)
+			var emitted string
+			if tc.xmlMode {
+				emitted, err = jade.New(nil, jade.WithOutputMode(jade.OutputXML)).Compile(file, source)
+			} else {
+				emitted, err = jade.Parse(file, source)
+			}
 			if err == nil {
 				t.Fatalf("expected a diagnostic, got none; emitted:\n%s", emitted)
 			}

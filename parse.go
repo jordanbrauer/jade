@@ -33,6 +33,7 @@ type tree struct {
 	fsys    fs.FS             // filesystem includes and extends resolve through; nil means the OS
 	filters map[string]Filter // server-side filter registry, shared with included/extends trees
 	path    string            // resolved filesystem path of this template, used for include resolution
+	mode    OutputMode        // HTML or XML output escaping/doctype conventions
 
 	stack []string // resolved paths of the templates being parsed, root first
 }
@@ -46,6 +47,7 @@ func (t *tree) Copy() *tree {
 		Name: t.Name,
 		Root: t.Root.CopyList(),
 		text: t.text,
+		mode: t.mode,
 	}
 }
 

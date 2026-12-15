@@ -318,7 +318,7 @@ Lua L2/L3 work) that will add it.
 
 | Pug feature | v1 | Notes |
 |---|---|---|
-| `doctype html` and XHTML/legacy variants | yes | `doctype xml` is a separate deferred row |
+| `doctype html` and XHTML/legacy variants | yes | `doctype xml` is covered by the XML output row |
 | tags, nested indentation | yes | |
 | void tags | yes | `img`, `input`, `br`, etc. |
 | `.class` / `#id` shorthand | restricted | literal form (`a.btn`, `#main`) only; interpolated shorthand (`a.foo-#{x}`) is not implemented |
@@ -351,7 +351,7 @@ Lua L2/L3 work) that will add it.
 | comments `//` / `//-` | yes | buffered vs omitted |
 | raw HTML lines | yes | pass-through |
 | `script.` / `style.` blocks | yes | raw client JS/CSS; `#{}`/`=` use the html/template context |
-| `doctype xml` / XML output | deferred | m-6 TASK-17; source-located diagnostic |
+| `doctype xml` / XML output | restricted | requires XML output mode (`jade.WithOutputMode(jade.OutputXML)`); `doctype xml` emits a raw `<?xml version="1.0" encoding="utf-8"?>` processing instruction and static/dynamic text and attributes are escaped with `xmlText`/`xmlAttr` using `encoding/xml` rules; HTML raw-text elements (`script`, `style`), nested tags/raw markup/trusted raw content in `title`/`textarea`, filters, attribute spread, invalid XML names and HTML-mode `doctype xml` are source-located diagnostics; same single Go expression language |
 | filters (`:markdown`, etc.) | restricted | `:markdown` renders block/inline Markdown to trusted HTML at compile time through the per-compiler Go filter registry (`jade.WithFilter`), emitted via `safeHTML`; other filter names are source-located diagnostics |
 | `:go` filter | rejected | retired with codegen (decision-7); m-6 TASK-16 keeps it retired; source-located diagnostic |
 
@@ -374,6 +374,17 @@ semantics.
   marks the value trusted (decision-14). In `script`/`style` and attribute
   contexts html/template still applies its JS/CSS/attribute escaping. Keep
   `template.JS` values and use `#{}` for trusted JSON in a script block.
+- **XML output mode:** XML templates use `jade.New(fsys,
+  jade.WithOutputMode(jade.OutputXML))`; the expression language and parser are
+  unchanged. `doctype xml` emits a raw XML processing instruction, static and
+  dynamic text and attribute values are escaped with `encoding/xml` via
+  `xmlText`/`xmlAttr` (bypassing html/template's HTML-only URL/CSS/JS filters),
+  and raw XML lines/raw includes are trusted raw fragments. XML text/template
+  constructs html/template cannot faithfully represent fail with source-located
+  diagnostics (`script`/`style` elements, nested tags/raw markup/trusted raw
+  content in `title`/`textarea`, filters, `&attributes`, invalid XML names,
+  and `doctype xml` in HTML mode). `!=`/`!{}`/`safeHTML` remain the explicit trusted-raw escape
+  hatch, so the author owns XML well-formedness there.
 - **Filters:** filters run registered Go code at compile time, never
   JavaScript. `:markdown` output is trusted server-generated HTML emitted via
   `safeHTML`; its body is never re-parsed as template source, unknown filters

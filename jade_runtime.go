@@ -46,6 +46,7 @@ func SafeHTML(v any) template.HTML {
 //	ternary                  cond ? yes : no
 //	list                     template-data slice for rest mixin parameters
 //	spreadAttrs              attribute spread for &attributes(...)
+//	xmlText, xmlAttr         XML escaping for XML output mode
 //
 // safeHTML is needed by any template that uses an unescaped form. The
 // arithmetic helpers are compiler helpers: the compiler also emits the
@@ -75,6 +76,8 @@ func RuntimeFuncMap() template.FuncMap {
 		"ternary":     ternaryValue,
 		"list":        listValues,
 		"spreadAttrs": spreadAttrs,
+		"xmlText":     xmlTextValue,
+		"xmlAttr":     xmlAttrValue,
 	}
 }
 

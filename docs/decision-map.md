@@ -52,10 +52,11 @@ No fork compiler task is currently gated by a proposed decision.
   decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
   `Preprocess`, `New` and `Compile` always translate the documented Go
   expression subset, and fixtures/docs use that one syntax.
-- **Deferred Pug gaps:** m-6 TASK-17..TASK-20 remain deliberately deferred
+- **Deferred Pug gaps:** m-6 TASK-18..TASK-20 remain deliberately deferred
   constructs. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks),
-  TASK-14 (rest mixin parameters), TASK-15 (attribute spread) and TASK-16
-  (server-side filter registry and `:markdown`) shipped; their matrix rows are
+  TASK-14 (rest mixin parameters), TASK-15 (attribute spread), TASK-16
+  (server-side filter registry and `:markdown`) and TASK-17 (explicit XML
+  output mode and `doctype xml`) shipped; their matrix rows are
   `yes`/`restricted` with execution evidence. TASK-16 narrows decision-17's v1
   filter restriction for `:markdown`, while unknown filters and `:go` remain
   rejected/diagnosed. TASK-4 owns the v1 matrix and decision-14 coverage; the

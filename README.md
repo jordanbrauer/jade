@@ -37,6 +37,10 @@ Pug-shaped source  ->  html/template source  ->  HTML
 - Server-side filters: registered Go filters run at compile time; `:markdown`
   renders CommonMark to trusted HTML, unknown filters fail with source-located
   diagnostics, and `:go` remains retired.
+- Explicit XML output mode (`jade.WithOutputMode(jade.OutputXML)`):
+  `doctype xml` emits a real XML declaration, text/attributes are XML-escaped
+  with `encoding/xml` rules, and XML-incompatible HTML constructs fail with
+  source-located diagnostics. The expression language is unchanged.
 - An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
   caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
 - A standalone library any Go program can consume through a thin adapter.
@@ -154,6 +158,27 @@ are source-located `*jade.Error` diagnostics and return no template source.
 `jade.RuntimeFuncMap()` before parsing emitted source because filter output is
 emitted through `safeHTML`. See
 [`docs/compiler-api.md`](docs/compiler-api.md#filters) for the full contract.
+
+### XML output
+
+XML templates compile in an explicit output mode, orthogonal to the single Go
+expression language:
+
+```go
+compiler := jade.New(viewsFS, jade.WithOutputMode(jade.OutputXML))
+compiled, err := compiler.Compile("feed.pug", source)
+```
+
+`doctype xml` emits `<?xml version="1.0" encoding="utf-8"?>` as a real
+processing instruction. Static and dynamic text and attribute values are
+escaped with `encoding/xml` rules through the `xmlText`/`xmlAttr` helpers in
+`jade.RuntimeFuncMap()`; raw lines and raw includes stay trusted raw XML.
+HTML-only constructs that html/template cannot faithfully represent in XML
+(`script`/`style` elements, nested tags/raw content in `title`/`textarea`,
+filters, `&attributes`, invalid XML names, and `doctype xml` in HTML mode)
+fail with source-located diagnostics. See
+[`docs/compiler-api.md`](docs/compiler-api.md#xml-output) for the supported
+subset and the trusted-raw boundary.
 
 ### Trusted output (`!{}` and `!=`)
 

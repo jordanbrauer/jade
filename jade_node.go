@@ -136,17 +136,6 @@ func isQuoteQuoted(a string) bool {
 	return len(a) >= 2 && (a[0] == '"' || a[0] == '\'')
 }
 
-func ifAttrArgString(a string, unesc bool) (string, bool) {
-	val, ok := attrLiteral(a)
-	if !ok {
-		return "", false
-	}
-	if unesc {
-		return val, true
-	}
-	return html.EscapeString(val), true
-}
-
 func (l *tagNode) String() string {
 	var b = new(bytes.Buffer)
 	l.WriteIn(b)
@@ -157,6 +146,36 @@ func (l *tagNode) WriteIn(b io.Writer) {
 		attr = new(bytes.Buffer)
 	)
 	l.ifAttrArgBollean()
+
+	if l.tr.isXML() {
+		if len(l.Spreads) > 0 {
+			l.tr.fail(l.Spreads[0].Pos, "&attributes is not supported in XML output mode: attribute spread follows HTML attribute rules; write XML attributes explicitly")
+		}
+		if !validXMLElementName(l.TagName) {
+			l.tr.fail(l.pos, "element %q is not a valid XML element name for html/template; use a raw XML line for this name", l.TagName)
+		}
+		for _, name := range l.AttrName {
+			if !validXMLName(name) {
+				l.tr.fail(l.pos, "attribute %q is not a valid XML attribute name", name)
+			}
+		}
+		if strings.EqualFold(l.TagName, "title") || strings.EqualFold(l.TagName, "textarea") {
+			if problem := firstXMLRCDATAProblem(l.Nodes); problem != nil {
+				childTree, childPos := nodeSource(problem)
+				if childTree == nil {
+					childTree = l.tr
+				}
+				switch c := problem.(type) {
+				case *tagNode:
+					childTree.fail(childPos, "nested element <%s> inside <%s> is not supported in XML output mode: html/template treats <%s> as RCDATA and escapes nested tags", c.TagName, l.TagName, l.TagName)
+				case *textNode:
+					childTree.fail(childPos, "raw XML markup or comment inside <%s> is not supported in XML output mode: html/template treats <%s> as RCDATA and escapes it; use XML text or move markup outside <%s>", l.TagName, l.TagName, l.TagName)
+				case *codeNode:
+					childTree.fail(childPos, "trusted raw output inside <%s> is not supported in XML output mode: html/template treats <%s> as RCDATA and escapes it; use =/#{} or move markup outside <%s>", l.TagName, l.TagName, l.TagName)
+				}
+			}
+		}
+	}
 
 	hasSpread := len(l.Spreads) > 0
 	if hasSpread {
@@ -217,10 +236,27 @@ func (l *tagNode) WriteIn(b io.Writer) {
 			// A quoted value is a client-side string, not an expression, so a
 			// single- or double-quoted one is emitted as an attribute literal.
 			if isQuoteQuoted(l.AttrCode[k]) {
-				if arg, ok := ifAttrArgString(l.AttrCode[k], l.AttrUesc[k]); ok {
+				if arg, ok := attrLiteral(l.AttrCode[k]); ok {
+					if l.tr.isXML() {
+						if !l.AttrUesc[k] {
+							arg = xmlEscapeString(arg)
+						}
+					} else if !l.AttrUesc[k] {
+						arg = html.EscapeString(arg)
+					}
 					fmt.Fprintf(attr, tag__arg_str, name, arg)
 					continue
 				}
+			}
+
+			if l.tr.isXML() {
+				// XML attributes are emitted as whole quoted attributes from a
+				// helper returning template.HTMLAttr, so html/template's HTML
+				// URL/CSS/JS filters and attribute normalisation never touch the
+				// XML-escaped value.
+				expr := strings.TrimSpace(l.AttrCode[k])
+				fmt.Fprintf(attr, "{{ xmlAttr %s (%s) }}", strconv.Quote(name), expr)
+				continue
 			}
 
 			// Every dynamic value was already translated by the binding pass,
@@ -524,7 +560,11 @@ func (t *codeNode) WriteIn(b io.Writer) {
 	switch t.codeType {
 	case itemCodeBuffered:
 		// The binding pass already translated the expression.
-		fmt.Fprintf(b, code__buffered, string(t.Code))
+		if t.tr.isXML() {
+			fmt.Fprintf(b, code__xml_buffered, string(t.Code))
+		} else {
+			fmt.Fprintf(b, code__buffered, string(t.Code))
+		}
 	case itemCodeUnescaped:
 		fmt.Fprintf(b, code__unescaped, string(t.Code))
 	case itemCode:
@@ -616,6 +656,26 @@ func (t *textNode) String() string {
 	return b.String()
 }
 func (t *textNode) WriteIn(b io.Writer) {
+	if t.tr.isXML() {
+		switch t.textType {
+		case itemHTMLTag:
+			// Raw markup lines and raw includes are explicit trusted XML; emit
+			// them through safeHTML so html/template does not parse or escape
+			// processing instructions, CDATA or raw tags.
+			fmt.Fprintf(b, code__unescaped, strconv.Quote(string(t.Text)))
+			return
+		case itemComment:
+			comment := string(t.Text)
+			if strings.Contains(comment, "--") || strings.HasSuffix(comment, "-") {
+				t.tr.fail(t.pos, "XML comment content must not contain \"--\" or end with \"-\"")
+			}
+			fmt.Fprintf(b, code__unescaped, strconv.Quote("<!--"+comment+"-->"))
+			return
+		default:
+			fmt.Fprint(b, xmlEscapeString(string(t.Text)))
+			return
+		}
+	}
 	switch t.textType {
 	case itemComment:
 		fmt.Fprintf(b, text__comment, t.Text)
@@ -965,10 +1025,12 @@ type doctypeNode struct {
 	pos
 	tr      *tree
 	doctype string
+	xmlDecl bool // doctype xml in XML output mode: emit the PI as trusted text
 }
 
 func (t *tree) newDoctype(pos pos, text string) *doctypeNode {
 	doc := ""
+	xmlDecl := false
 	txt := strings.Trim(text, " ")
 	if len(txt) > 0 {
 		sls := strings.SplitN(txt, " ", 2)
@@ -976,7 +1038,12 @@ func (t *tree) newDoctype(pos pos, text string) *doctypeNode {
 		case "5", "html":
 			doc = `<!DOCTYPE html%s>`
 		case "xml":
-			doc = `<?xml version="1.0" encoding="utf-8"%s ?>`
+			if t.isXML() && len(sls) == 1 {
+				doc = `<?xml version="1.0" encoding="utf-8"?>`
+				xmlDecl = true
+			} else {
+				doc = `<?xml version="1.0" encoding="utf-8"%s?>`
+			}
 		case "1.1", "xhtml":
 			doc = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"%s>`
 		case "basic":
@@ -998,28 +1065,35 @@ func (t *tree) newDoctype(pos pos, text string) *doctypeNode {
 		}
 		if doc == "" {
 			doc = fmt.Sprintf("<!DOCTYPE %s>", txt)
-		} else if doc != "" && len(sls) == 2 {
-			doc = fmt.Sprintf(doc, " "+sls[1])
-		} else {
-			doc = fmt.Sprintf(doc, "")
+		} else if !xmlDecl {
+			if len(sls) == 2 {
+				doc = fmt.Sprintf(doc, " "+sls[1])
+			} else {
+				doc = fmt.Sprintf(doc, "")
+			}
 		}
 	} else {
 		doc = `<!DOCTYPE html>`
 	}
-	return &doctypeNode{tr: t, nodeType: nodeDoctype, pos: pos, doctype: doc}
+	return &doctypeNode{tr: t, nodeType: nodeDoctype, pos: pos, doctype: doc, xmlDecl: xmlDecl}
 }
 func (d *doctypeNode) String() string {
 	return fmt.Sprintf(text__str, d.doctype)
 }
 func (d *doctypeNode) WriteIn(b io.Writer) {
+	if d.xmlDecl {
+		// html/template escapes a literal <?xml ...?> in HTML context, so the
+		// declaration is emitted as trusted text.
+		fmt.Fprintf(b, code__unescaped, strconv.Quote(d.doctype))
+		return
+	}
 	fmt.Fprintf(b, text__str, d.doctype)
-	// b.Write([]byte(d.doctype))
 }
 func (d *doctypeNode) tree() *tree {
 	return d.tr
 }
 func (d *doctypeNode) Copy() node {
-	return &doctypeNode{tr: d.tr, nodeType: nodeDoctype, pos: d.pos, doctype: d.doctype}
+	return &doctypeNode{tr: d.tr, nodeType: nodeDoctype, pos: d.pos, doctype: d.doctype, xmlDecl: d.xmlDecl}
 }
 
 //
