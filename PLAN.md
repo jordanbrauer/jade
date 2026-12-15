@@ -344,7 +344,7 @@ Lua L2/L3 work) that will add it.
 | `each val, key in expr` | yes | `{{ range $key, $val := expr }}`, with scope rewriting |
 | `each ... else` | yes | Go `range`/`else` |
 | `for val in expr` | yes | Pug synonym for `each` |
-| `while expr` | deferred | m-6 TASK-20 evaluation; no Go template equivalent |
+| `while expr` | deferred | m-7 TASK-22 (Lua L2/L3); v1 source-located diagnostic (decision-19) |
 | `case expr` / `when` / `default` | yes | server-side equality chain over one captured value: `{{ $v := expr }}{{ if eq $v (...) }}`; string/int/bool values, several `when` branches, optional `default`, nested `case`; Go equality via `eq` (no JavaScript fallthrough or coercion); a case needs at least one `when`; malformed shapes are source-located diagnostics |
 | mixins with args | yes | inline expansion with scoped `$param := arg` |
 | rest mixin parameters `...args` | yes | trailing `...rest` binds zero or more trailing arguments to a template-data list via `list`; arity and malformed-rest errors are source-located diagnostics |
@@ -368,7 +368,7 @@ JavaScript expression syntax (object/array literals, closures, statements) is
 not a Pug construct in this matrix and is not translated; the Go-expression
 subset supports `+`/`-`/`!`/`?:` and bracket access through helpers. See §4.3
 for the boundary. The matrix does not add `while`, arbitrary statements, or JS
-semantics.
+semantics; `while` remains deferred to m-7 TASK-22 (decision-19).
 
 ### 4.5 Semantics that need explicit documentation
 
@@ -729,7 +729,8 @@ benchmarks and an escaping/error-handling report.
 ### Phase 6 — Lua render engine (L3, future)
 
 Only if the product wants Lua to own control flow (`while`, arbitrary loops,
-functions) and is willing to own a second renderer.
+functions) and is willing to own a second renderer. m-7 TASK-22 owns Lua-backed
+`while` loops (decision-19); TASK-13 owns unbuffered `-` statement blocks.
 
 - Compile Pug → Lua chunk. Example shape:
 
@@ -910,9 +911,10 @@ rewrites.
 
 ## 10. Open questions
 
-Deferred Pug feature questions are tracked in m-6 TASK-15..TASK-20; TASK-13 is
-m-7 Lua L2/L3 work. This list is limited to decisions that still affect the
-supported v1 compiler.
+Deferred Pug feature questions were evaluated under m-6; the remaining Lua
+L2/L3 work, including `while` and unbuffered code, is tracked in m-7 TASK-13 and
+TASK-22. This list is limited to decisions that still affect the supported v1
+compiler.
 
 1. **Theme overlays:** how do includes across overlaid theme layers resolve,
    and what is the documented precedence when a base and brand layer both

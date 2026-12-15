@@ -29,6 +29,7 @@ Fork decision-11 is not PLAN D11. Use this table when cross-referencing.
 | decision-16 | B is explicit Go-expression subset; A default | superseded by decision-18 | D2/D13 | TASK-8, TASK-21 |
 | decision-17 | Include/filter policy: raw extensions, filters, cycles | accepted | §5.4 (new) | TASK-4, TASK-5, TASK-16 |
 | decision-18 | One expression language: Go expressions; remove A and dialect configuration | accepted | D2/D13 (supersedes decision-2, decision-16) | TASK-21 |
+| decision-19 | v1 keeps `while` unsupported; Lua L2/L3 owns future while loops | accepted | §4.4, §8 | TASK-20, TASK-22 |
 
 ## Open decisions for grooming
 
@@ -52,9 +53,11 @@ No fork compiler task is currently gated by a proposed decision.
   decision-16. There is no `Dialect`, `ParseDialect` or `WithDialect`; `Parse`,
   `Preprocess`, `New` and `Compile` always translate the documented Go
   expression subset, and fixtures/docs use that one syntax.
-- **Deferred Pug gaps:** m-6 TASK-20 remains deliberately deferred. TASK-11
-  (`case`/`when`/`default`), TASK-12 (mixin blocks), TASK-14 (rest mixin
-  parameters), TASK-15 (attribute spread), TASK-16 (server-side filter
+- **Deferred Pug gaps:** TASK-20 evaluated `while` and closed with decision-19:
+  v1 keeps `while` unsupported with the source-located diagnostic, and m-7
+  TASK-22 owns Lua L2/L3 while loops alongside m-7 TASK-13 for unbuffered `-`
+  code. TASK-11 (`case`/`when`/`default`), TASK-12 (mixin blocks), TASK-14 (rest
+  mixin parameters), TASK-15 (attribute spread), TASK-16 (server-side filter
   registry and `:markdown`), TASK-17 (explicit XML output mode and `doctype
   xml`), TASK-18 (escaped interpolation) and TASK-19 (attribute-value
   interpolation) shipped; their matrix rows are `yes`/`restricted` with
@@ -67,7 +70,7 @@ No fork compiler task is currently gated by a proposed decision.
 - **Canonical extension:** decision-12 makes `.pug` canonical. README, PLAN,
   integration docs and task ACs must use `.pug` first and `.jade` as an alias;
   upstream `.jade` fixtures remain compatibility coverage.
-- **Numbering:** PLAN D-rows stop at D17; fork decisions now also run to 17.
+- **Numbering:** PLAN D-rows stop at D17; fork decisions now also run to 19.
   This map is the authoritative cross-reference until the owner renumbers.
 - **Decision bodies:** the records contain Context/Decision/Consequences;
   proposed records explicitly list open questions, not settled choices.

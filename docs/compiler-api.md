@@ -365,6 +365,9 @@ An expression outside the subset fails compilation with a source-located
 - variadic call spreads (`f(xs...)`) and three-index slicing (`a[1:2:3]`);
 - JavaScript operators and semantics, `while`, and arbitrary code execution.
 
+`while` stays a source-located v1 diagnostic; any future while-loop
+implementation belongs to Lua L2/L3 (decision-19, m-7 TASK-22).
+
 Index and slice expressions are **supported** through `index`/`slice`; they are
 not rejected and are never emitted as invalid Go template syntax.
 

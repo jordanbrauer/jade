@@ -339,7 +339,8 @@ var upstreamFixtures = []upstreamFixture{
 // included or extended file rather than in the entry template.
 //
 // feature names the exact PLAN.md §4.4 matrix row for a deferred/rejected
-// construct and task names the m-6 task that row links. Malformed input and
+// construct and task names the deferred task that row links (m-6, or m-7 for
+// Lua L2/L3). Malformed input and
 // include resolution failures leave both empty; TestSupportMatrixCoverage
 // keeps the deferred/rejected pairs complete and honest.
 type unsupportedFixture struct {
@@ -353,7 +354,7 @@ type unsupportedFixture struct {
 }
 
 var unsupportedFixtures = []unsupportedFixture{
-	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2, feature: featureWhile, task: "TASK-20"},
+	{path: "unsupported/while.pug", wantErr: "while is not supported", wantLine: 2, feature: featureWhile, task: "TASK-22"},
 	{path: "unsupported/attr-spread-non-map.pug", wantErr: "&attributes expects a map", wantLine: 1},
 	{path: "unsupported/mixin-block-outside.pug", wantErr: "block can only be used inside a mixin definition", wantLine: 2},
 	{path: "unsupported/go-filter.pug", wantErr: ":go filter is not supported", wantLine: 1, feature: featureGoFilter, task: "TASK-16"},

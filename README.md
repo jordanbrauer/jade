@@ -364,7 +364,8 @@ matrix coverage tests run as part of `go test ./...`.
 tests assert a real compiler diagnostic instead of allowing silently wrong
 output. `jade_matrix_test.go` parses the `PLAN.md` §4.4 v1 support matrix and
 fails when a supported row has no execution fixture or a deferred/rejected row
-has no source-located diagnostic tied to its m-6 task. After an intentional
+has no source-located diagnostic tied to its deferred task (m-6, or m-7 for Lua
+L2/L3). After an intentional
 output change, rewrite the upstream goldens with:
 
 ```bash
