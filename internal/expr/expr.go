@@ -1,4 +1,12 @@
-package jade
+// Package expr translates the documented Go-expression subset into
+// html/template expression text.
+//
+// It parses and rewrites expressions only: it never walks the syntax tree,
+// allocates template variables, emits template source, or reads files. Bare
+// identifiers resolve to the data root unless the caller's narrow Scope
+// lookup reports a declared binding, so the expression language is independent
+// of how lexical scopes are stored.
+package expr
 
 import (
 	"fmt"
@@ -8,6 +16,14 @@ import (
 	"strconv"
 	"strings"
 )
+
+// Scope is the expression translator's only view of lexical binding. Resolve
+// reports the "$"-prefixed Go template variable bound to a Pug-declared name
+// (innermost binding first), with ok=false when name is not a declared binding.
+// The translator never allocates, inspects or walks the scope chain itself.
+type Scope interface {
+	Resolve(name string) (string, bool)
+}
 
 // The expression translator is a Go-expression front end, not JavaScript. It
 // parses the documented subset with go/parser.ParseExpr and rewrites it to
@@ -46,13 +62,14 @@ var binaryOps = map[token.Token]string{
 }
 
 // expressionTranslator translates one expression. It carries only the scope
-// chain; per-expression parsing state lives in expressionParse.
-type expressionTranslator struct{ scope *scope }
+// lookup contract; per-expression parsing state lives in expressionParse.
+type expressionTranslator struct{ scope Scope }
 
-// translateExpression translates src to html/template expression text. It
-// returns an error for any expression outside the documented subset.
-func translateExpression(src string, s *scope) (string, error) {
-	tr := &expressionTranslator{scope: s}
+// Translate translates src to html/template expression text. It returns an
+// error for any expression outside the documented subset. A nil scope treats
+// every bare identifier as an unbound data-root field.
+func Translate(src string, scope Scope) (string, error) {
+	tr := &expressionTranslator{scope: scope}
 	return tr.expr(strings.TrimSpace(src))
 }
 
@@ -113,7 +130,7 @@ func (tr *expressionTranslator) expr(src string) (string, error) {
 // stand in for `$var` spellings go/parser cannot read, and the scope used to
 // resolve bare identifiers.
 type expressionParse struct {
-	scope  *scope
+	scope  Scope
 	prefix string            // identifier prefix used for $var placeholders
 	vars   map[string]string // placeholder -> original $var spelling
 }
@@ -204,8 +221,10 @@ func (p *expressionParse) node(n ast.Expr) (string, error) {
 		// A bare identifier is the data root (`Name` -> `.Name`). Bound
 		// loop/mixin names are not bare: the scope maps them to a `$var`
 		// through the placeholder path above.
-		if v, ok := p.scope.resolve(v.Name); ok {
-			return v, nil
+		if p.scope != nil {
+			if v, ok := p.scope.Resolve(v.Name); ok {
+				return v, nil
+			}
 		}
 		return "." + v.Name, nil
 
@@ -505,13 +524,13 @@ func splitTernary(src string) (cond, yes, no string, ok bool) {
 	return "", "", "", false
 }
 
-// staticSpreadNonMapKind reports a human-readable kind when a
+// StaticSpreadNonMapKind reports a human-readable kind when a
 // `&attributes(expr)` source is statically known not to be a map, so the
 // compiler can reject it with a source-located diagnostic instead of waiting
 // for template execution. It only classifies simple literal and scalar-result
 // expressions; anything else is allowed through for the runtime map check or
 // for the normal expression diagnostic.
-func staticSpreadNonMapKind(src string) string {
+func StaticSpreadNonMapKind(src string) string {
 	inner := strings.TrimSpace(src)
 	for {
 		stripped, ok := stripOuterParens(inner)
@@ -603,4 +622,34 @@ func stripOuterParens(src string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(src[1 : len(src)-1]), true
+}
+
+// skipQuoted returns the index just past a quoted literal starting at i.
+func skipQuoted(src string, i int, quote byte) int {
+	for i++; i < len(src); i++ {
+		if src[i] == '\\' {
+			i++
+			continue
+		}
+		if src[i] == quote {
+			return i + 1
+		}
+	}
+	return len(src)
+}
+
+// scanName returns the index just past the identifier starting at i.
+func scanName(src string, i int) int {
+	for i < len(src) && isNameRune(src[i]) {
+		i++
+	}
+	return i
+}
+
+func isNameStart(c byte) bool {
+	return c == '_' || c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isNameRune(c byte) bool {
+	return isNameStart(c) || (c >= '0' && c <= '9')
 }

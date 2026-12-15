@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jordanbrauer/jade/internal/ast"
+	"github.com/jordanbrauer/jade/internal/expr"
 	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
@@ -34,8 +35,9 @@ func newScope(parent *scope) *scope {
 	return &scope{parent: parent, vars: map[string]string{}}
 }
 
-// resolve returns the template variable bound to name, innermost scope first.
-func (s *scope) resolve(name string) (string, bool) {
+// Resolve returns the template variable bound to name, innermost scope first,
+// implementing the narrow lookup contract internal/expr depends on.
+func (s *scope) Resolve(name string) (string, bool) {
 	for cur := s; cur != nil; cur = cur.parent {
 		if v, ok := cur.vars[name]; ok {
 			return v, true
@@ -170,14 +172,14 @@ func (b *binder) node(n ast.Node, s *scope) {
 			v.AttrCode[i] = b.attrExpr(v.Origin(), code, s, p)
 		}
 		for i := range v.Spreads {
-			expr := strings.TrimSpace(v.Spreads[i].Expr)
-			if expr == "" {
+			src := strings.TrimSpace(v.Spreads[i].Expr)
+			if src == "" {
 				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes is missing an expression")
 			}
-			if kind := staticSpreadNonMapKind(expr); kind != "" {
+			if kind := expr.StaticSpreadNonMapKind(src); kind != "" {
 				b.tree.failAt(v.Origin(), v.Spreads[i].Pos, "&attributes expects a map value, got %s", kind)
 			}
-			v.Spreads[i].Expr = b.expr(v.Origin(), expr, s, v.Spreads[i].Pos)
+			v.Spreads[i].Expr = b.expr(v.Origin(), src, s, v.Spreads[i].Pos)
 		}
 		b.nodes(v.Nodes, s)
 	case *ast.Cond:
@@ -315,7 +317,7 @@ func (b *binder) nextCaseVar(s *scope) string {
 // included or extended file names that file and its line rather than the root
 // template's.
 func (b *binder) expr(owner *ast.Source, src string, s *scope, p syntax.Pos) string {
-	out, err := translateExpression(src, s)
+	out, err := expr.Translate(src, s)
 	if err != nil {
 		b.tree.failAt(owner, p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
 	}
@@ -354,7 +356,7 @@ func (b *binder) parseAttrInterp(owner *ast.Source, src string, s *scope, p synt
 			}
 			continue
 		}
-		out, err := translateExpression(part.expr, s)
+		out, err := expr.Translate(part.expr, s)
 		if err != nil {
 			b.tree.failAt(owner, p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
 		}
@@ -415,7 +417,7 @@ func (b *binder) bindMergedInterp(owner *ast.Source, frags []string, positions [
 			}
 			continue
 		}
-		out, err := translateExpression(part, s)
+		out, err := expr.Translate(part, s)
 		if err != nil {
 			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
 		}
@@ -456,7 +458,7 @@ func (b *binder) mergedAttr(owner *ast.Source, parts []string, s *scope, p synta
 			continue
 		}
 		allLiteral = false
-		out, err := translateExpression(part, s)
+		out, err := expr.Translate(part, s)
 		if err != nil {
 			b.tree.failAt(owner, p, "unsupported expression %q: %v", part, err)
 		}
@@ -500,34 +502,4 @@ func quoteAttrLiteral(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
-}
-
-// skipQuoted returns the index just past a quoted literal starting at i.
-func skipQuoted(src string, i int, quote byte) int {
-	for i++; i < len(src); i++ {
-		if src[i] == '\\' {
-			i++
-			continue
-		}
-		if src[i] == quote {
-			return i + 1
-		}
-	}
-	return len(src)
-}
-
-// scanName returns the index just past the identifier starting at i.
-func scanName(src string, i int) int {
-	for i < len(src) && isNameRune(src[i]) {
-		i++
-	}
-	return i
-}
-
-func isNameStart(c byte) bool {
-	return c == '_' || c >= 0x80 || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-func isNameRune(c byte) bool {
-	return isNameStart(c) || (c >= '0' && c <= '9')
 }
