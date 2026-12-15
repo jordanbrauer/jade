@@ -3,6 +3,8 @@ package jade
 import (
 	"fmt"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // scanEscapedInterpolation reports the index just past the closing '}' of a
@@ -53,8 +55,8 @@ func scanEscapedInterpolation(s string, i, end int) (int, bool) {
 // text token into literal interpolation text (`\#{expr}` -> `#{expr}`). An
 // unterminated escape is a source-located diagnostic at the backslash, never
 // silently dropped text.
-func (t *tree) unescapeTextInterpolation(tok item) []byte {
-	src := tok.val
+func (t *tree) unescapeTextInterpolation(tok syntax.Token) []byte {
+	src := tok.Val
 	var b []byte
 	last := 0
 	for i := 0; i < len(src); i++ {
@@ -63,7 +65,7 @@ func (t *tree) unescapeTextInterpolation(tok item) []byte {
 		}
 		end, ok := scanEscapedInterpolation(src, i, len(src))
 		if !ok {
-			bad := item{typ: tok.typ, pos: tok.pos + pos(i), val: src[i:], line: tok.line, depth: tok.depth}
+			bad := syntax.Token{Typ: tok.Typ, Pos: tok.Pos + syntax.Pos(i), Val: src[i:], Line: tok.Line, Depth: tok.Depth}
 			t.errorfAt(bad, "unterminated escaped interpolation (\\%c{...}): expected '}'", rune(src[i+1]))
 		}
 		if b == nil {

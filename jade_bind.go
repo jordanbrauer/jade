@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // The binding pass resolves Pug-declared names (each/range loop variables and
@@ -144,7 +146,7 @@ func (b *binder) node(n node, s *scope) {
 		b.nodes(v.Nodes, s)
 	case *tagNode:
 		for i, code := range v.AttrCode {
-			var fragPos []pos
+			var fragPos []syntax.Pos
 			if i < len(v.AttrFragPos) {
 				fragPos = v.AttrFragPos[i]
 			}
@@ -179,7 +181,7 @@ func (b *binder) node(n node, s *scope) {
 		b.nodes(v.Nodes, s)
 	case *condNode:
 		switch v.condType {
-		case itemFor, itemEach, itemForIfNotContain:
+		case syntax.TokenFor, syntax.TokenEach, syntax.TokenForIfNotContain:
 			b.each(v, s)
 		default:
 			v.cond = b.expr(v.tr, v.cond, s, v.pos)
@@ -203,7 +205,7 @@ func (b *binder) node(n node, s *scope) {
 		// keyword, not as an expression, and unbuffered `-` code is emitted as
 		// a template comment.
 		switch v.codeType {
-		case itemCode, itemElse, itemForElse:
+		case syntax.TokenCode, syntax.TokenElse, syntax.TokenForElse:
 			return
 		}
 		v.Code = []byte(b.expr(v.tr, string(v.Code), s, v.pos))
@@ -311,7 +313,7 @@ func (b *binder) nextCaseVar(s *scope) string {
 // chain. owner is the tree that contains the node, so a diagnostic in an
 // included or extended file names that file and its line rather than the root
 // template's.
-func (b *binder) expr(owner *tree, src string, s *scope, p pos) string {
+func (b *binder) expr(owner *tree, src string, s *scope, p syntax.Pos) string {
 	out, err := translateExpression(src, s)
 	if err != nil {
 		owner.fail(p, "unsupported expression %q: %v", strings.TrimSpace(src), err)
@@ -323,7 +325,7 @@ func (b *binder) expr(owner *tree, src string, s *scope, p pos) string {
 // #{...}/!{...} interpolation and translates its expression segments in the
 // active scope. It returns ok=false when the value has no interpolation (or is
 // not a complete quoted literal), so ordinary quoted client values stay opaque.
-func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p pos) (*attrValue, bool) {
+func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p syntax.Pos) (*attrValue, bool) {
 	if !isQuoteQuoted(src) {
 		return nil, false
 	}
@@ -335,10 +337,10 @@ func (b *binder) bindInterpAttr(owner *tree, src string, s *scope, p pos) (*attr
 
 // parseAttrInterp parses and translates the interpolation segments of one
 // quoted attribute value token whose source starts at p.
-func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p pos) (*attrValue, bool) {
+func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p syntax.Pos) (*attrValue, bool) {
 	parts, hasInterp, ierr := parseQuotedAttrInterpolation(src)
 	if ierr != nil {
-		owner.fail(p+pos(ierr.offset), "%s", ierr.msg)
+		owner.fail(p+syntax.Pos(ierr.offset), "%s", ierr.msg)
 	}
 	if !hasInterp {
 		return nil, false
@@ -353,7 +355,7 @@ func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p pos) (*att
 		}
 		out, err := translateExpression(part.expr, s)
 		if err != nil {
-			owner.fail(p+pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
+			owner.fail(p+syntax.Pos(part.offset)+2, "unsupported expression %q: %v", strings.TrimSpace(part.expr), err)
 		}
 		val.parts = append(val.parts, attrSegment{
 			expr:    out,
@@ -369,7 +371,7 @@ func (b *binder) parseAttrInterp(owner *tree, src string, s *scope, p pos) (*att
 // are converted into literal/dynamic segments and joined with the same single
 // space merge rule as mergedAttr. When no fragment interpolates, it returns
 // ok=false so the existing mergedAttr path (and its emitted shape) is kept.
-func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []pos, s *scope, p pos) (*attrValue, bool) {
+func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []syntax.Pos, s *scope, p syntax.Pos) (*attrValue, bool) {
 	parsed := make([]*attrValue, len(frags))
 	anyInterp := false
 	for i, raw := range frags {
@@ -424,7 +426,7 @@ func (b *binder) bindMergedInterp(owner *tree, frags []string, positions []pos, 
 // attrExpr translates one tag attribute value. Quoted values are Pug attribute
 // literals, including HTMX/Alpine/Tailwind client expressions, so they bypass
 // go/parser entirely and keep the literal emission path.
-func (b *binder) attrExpr(owner *tree, src string, s *scope, p pos) string {
+func (b *binder) attrExpr(owner *tree, src string, s *scope, p syntax.Pos) string {
 	if isQuoteQuoted(src) {
 		if _, ok := attrLiteral(src); ok {
 			return src
@@ -439,7 +441,7 @@ func (b *binder) attrExpr(owner *tree, src string, s *scope, p pos) string {
 // literal attribute; mixed fragments translate each expression and concatenate
 // with the template print built-in. Keeping the fragments structured means a
 // string literal containing ` " " ` is never mistaken for a merge boundary.
-func (b *binder) mergedAttr(owner *tree, parts []string, s *scope, p pos) string {
+func (b *binder) mergedAttr(owner *tree, parts []string, s *scope, p syntax.Pos) string {
 	literals := make([]string, len(parts))
 	translated := make([]string, len(parts))
 	allLiteral := true

@@ -1,5 +1,7 @@
 package jade
 
+import "github.com/jordanbrauer/jade/internal/syntax"
+
 // OutputMode selects how the compiler emits values and doctypes. It is
 // orthogonal to the single Go expression language: parsing, scope binding and
 // expression translation are identical in both modes.
@@ -69,11 +71,11 @@ func firstXMLRCDATAProblemSeen(ns []node, seen map[string]bool) node {
 		case *tagNode:
 			return v
 		case *textNode:
-			if v.textType == itemHTMLTag || v.textType == itemComment {
+			if v.textType == syntax.TokenHTMLTag || v.textType == syntax.TokenComment {
 				return v
 			}
 		case *codeNode:
-			if v.codeType == itemCodeUnescaped {
+			if v.codeType == syntax.TokenCodeUnescaped {
 				return v
 			}
 		case *listNode:
@@ -130,7 +132,7 @@ func firstXMLRCDATAProblemSeen(ns []node, seen map[string]bool) node {
 // nodeSource returns the tree and position that own a diagnostic-bearing node,
 // so a problem found through an extends block is reported against the file and
 // line where the offending node was written.
-func nodeSource(n node) (*tree, pos) {
+func nodeSource(n node) (*tree, syntax.Pos) {
 	switch v := n.(type) {
 	case *tagNode:
 		return v.tr, v.pos

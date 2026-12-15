@@ -1,16 +1,75 @@
-package jade
+package lexer
 
 import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
-func lexIndents(l *lexer) stateFn {
+var key = map[string]syntax.TokenType{
+	"include": syntax.TokenInclude,
+	"extends": syntax.TokenExtends,
+	"block":   syntax.TokenBlock,
+	"append":  syntax.TokenBlockAppend,
+	"prepend": syntax.TokenBlockPrepend,
+	"mixin":   syntax.TokenMixin,
+
+	"if":      syntax.TokenIf,
+	"else":    syntax.TokenElse,
+	"unless":  syntax.TokenUnless,
+	"for":     syntax.TokenFor,
+	"each":    syntax.TokenEach,
+	"while":   syntax.TokenWhile,
+	"case":    syntax.TokenCase,
+	"when":    syntax.TokenCaseWhen,
+	"default": syntax.TokenCaseDefault,
+
+	"doctype": syntax.TokenDoctype,
+
+	"a":       syntax.TokenTagInline,
+	"abbr":    syntax.TokenTagInline,
+	"acronym": syntax.TokenTagInline,
+	"b":       syntax.TokenTagInline,
+	"code":    syntax.TokenTagInline,
+	"em":      syntax.TokenTagInline,
+	"font":    syntax.TokenTagInline,
+	"i":       syntax.TokenTagInline,
+	"ins":     syntax.TokenTagInline,
+	"kbd":     syntax.TokenTagInline,
+	"map":     syntax.TokenTagInline,
+	"samp":    syntax.TokenTagInline,
+	"small":   syntax.TokenTagInline,
+	"span":    syntax.TokenTagInline,
+	"strong":  syntax.TokenTagInline,
+	"sub":     syntax.TokenTagInline,
+	"sup":     syntax.TokenTagInline,
+
+	"area":    syntax.TokenTagVoid,
+	"base":    syntax.TokenTagVoid,
+	"col":     syntax.TokenTagVoid,
+	"command": syntax.TokenTagVoid,
+	"embed":   syntax.TokenTagVoid,
+	"hr":      syntax.TokenTagVoid,
+	"input":   syntax.TokenTagVoid,
+	"keygen":  syntax.TokenTagVoid,
+	"link":    syntax.TokenTagVoid,
+	"meta":    syntax.TokenTagVoid,
+	"param":   syntax.TokenTagVoid,
+	"source":  syntax.TokenTagVoid,
+	"track":   syntax.TokenTagVoid,
+	"wbr":     syntax.TokenTagVoid,
+
+	"br":  syntax.TokenTagVoidInline,
+	"img": syntax.TokenTagVoidInline,
+}
+
+func lexIndents(l *Lexer) stateFn {
 	d := l.indents()
 	if d == -1 {
 		l.depth = 0
-		l.emit(itemEmptyLine)
+		l.emit(syntax.TokenEmptyLine)
 	} else {
 		if msg := l.checkIndent(d); msg != "" {
 			// Point the diagnostic at the first non-space rune of the line.
@@ -18,7 +77,7 @@ func lexIndents(l *lexer) stateFn {
 			return l.errorf("%s", msg)
 		}
 		l.depth = d
-		l.emit(itemIdent)
+		l.emit(syntax.TokenIdent)
 	}
 	return lexTags
 }
@@ -27,8 +86,8 @@ func lexIndents(l *lexer) stateFn {
 // deeper line opens a new level; a dedent must return to a level that is
 // already open, so a stray half-dedent is reported instead of being silently
 // re-parented by the parser. Mixing tabs and spaces on one line is rejected
-// too, because TabSize makes the rendered nesting ambiguous.
-func (l *lexer) checkIndent(d int) string {
+// too, because the tab size makes the rendered nesting ambiguous.
+func (l *Lexer) checkIndent(d int) string {
 	// lexIndents is entered with start at the beginning of the line, so the
 	// pending input is exactly this line's leading whitespace.
 	if ws := l.input[l.start:l.pos]; strings.Contains(ws, " ") && strings.Contains(ws, "\t") {
@@ -54,13 +113,13 @@ func (l *lexer) checkIndent(d int) string {
 	}
 	return ""
 }
-func (l *lexer) indents() (depth int) {
+func (l *Lexer) indents() (depth int) {
 	for {
 		switch l.next() {
 		case ' ':
 			depth += 1
 		case '\t':
-			depth += TabSize
+			depth += l.tabSize
 		case '\r':
 			// skip
 		case '\n':
@@ -72,20 +131,20 @@ func (l *lexer) indents() (depth int) {
 	}
 }
 
-func lexEndLine(l *lexer) stateFn {
+func lexEndLine(l *Lexer) stateFn {
 	switch r := l.next(); {
 	case r == '\r':
 		if l.next() == '\n' {
-			l.emit(itemEndL)
+			l.emit(syntax.TokenEndL)
 			return lexIndents
 		}
 		return l.errorf("unexpected carriage return; end the line with \\n or \\r\\n")
 	case r == '\n':
-		l.emit(itemEndL)
+		l.emit(syntax.TokenEndL)
 		return lexIndents
 	case r == eof:
 		l.depth = 0
-		l.emit(itemEOF)
+		l.emit(syntax.TokenEOF)
 		return nil
 	default:
 		return l.errorf("unexpected character %q at end of line", string(r))
@@ -93,7 +152,7 @@ func lexEndLine(l *lexer) stateFn {
 }
 
 // lexTags scans tags.
-func lexTags(l *lexer) stateFn {
+func lexTags(l *Lexer) stateFn {
 	switch r := l.next(); {
 
 	case isEndOfLine(r), r == eof:
@@ -107,7 +166,7 @@ func lexTags(l *lexer) stateFn {
 	case r == '.':
 		n := l.skipSpaces()
 		if n == 0 {
-			l.emit(itemDiv)
+			l.emit(syntax.TokenDiv)
 			return lexClass
 		}
 		if n == -1 {
@@ -116,21 +175,21 @@ func lexTags(l *lexer) stateFn {
 		}
 		return l.errorf("class name cannot start with a space")
 	case r == '#':
-		l.emit(itemDiv)
+		l.emit(syntax.TokenDiv)
 		return lexID
 	case r == ':':
 		l.ignore()
-		if l.emitWordByType(itemFilter) {
+		if l.emitWordByType(syntax.TokenFilter) {
 			r = l.next()
 			if r == ':' {
 				l.ignore()
-				l.emitWordByType(itemFilterSubf)
+				l.emitWordByType(syntax.TokenFilterSubf)
 				r = l.next()
 			}
 			if r == '(' {
 				l.ignore()
 				l.toStopRune(')', true)
-				l.emit(itemFilterArgs)
+				l.emit(syntax.TokenFilterArgs)
 				l.next()
 				l.ignore()
 			} else {
@@ -147,12 +206,12 @@ func lexTags(l *lexer) stateFn {
 		l.ignore()
 		return lexText
 	case r == '<':
-		l.emitLineByType(itemHTMLTag)
+		l.emitLineByType(syntax.TokenHTMLTag)
 		return lexEndLine
 	case r == '+':
 		l.skipSpaces()
 		l.ignore()
-		if l.emitWordByType(itemMixinCall) {
+		if l.emitWordByType(syntax.TokenMixinCall) {
 			return lexAfterTag
 		}
 		return l.errorf("expected a mixin name after '+'")
@@ -164,7 +223,7 @@ func lexTags(l *lexer) stateFn {
 	case r == '=':
 		l.skipSpaces()
 		l.ignore()
-		if !l.emitLineByType(itemCodeBuffered) {
+		if !l.emitLineByType(syntax.TokenCodeBuffered) {
 			return l.errorf("buffered code is missing an expression")
 		}
 		return lexEndLine
@@ -173,7 +232,7 @@ func lexTags(l *lexer) stateFn {
 		if np == '=' {
 			l.skipSpaces()
 			l.ignore()
-			if !l.emitLineByType(itemCodeUnescaped) {
+			if !l.emitLineByType(syntax.TokenCodeUnescaped) {
 				return l.errorf("buffered code is missing an expression")
 			}
 			return lexEndLine
@@ -181,9 +240,9 @@ func lexTags(l *lexer) stateFn {
 		if np == '!' && l.next() == '!' && l.depth == 0 {
 			l.ignore()
 			if l.skipSpaces() != -1 {
-				l.emitLineByType(itemDoctype)
+				l.emitLineByType(syntax.TokenDoctype)
 			} else {
-				l.emit(itemDoctype)
+				l.emit(syntax.TokenDoctype)
 			}
 			return lexEndLine
 		}
@@ -199,37 +258,37 @@ func lexTags(l *lexer) stateFn {
 //
 //
 
-func lexID(l *lexer) stateFn {
-	if l.emitWordByType(itemID) {
+func lexID(l *Lexer) stateFn {
+	if l.emitWordByType(syntax.TokenID) {
 		return lexAfterTag
 	}
 	return l.errorf("expected an id name after '#'")
 }
-func lexClass(l *lexer) stateFn {
-	if l.emitWordByType(itemClass) {
+func lexClass(l *Lexer) stateFn {
+	if l.emitWordByType(syntax.TokenClass) {
 		return lexAfterTag
 	}
 	return l.errorf("expected a class name after '.'")
 }
 
-func lexFilter(l *lexer) stateFn {
+func lexFilter(l *Lexer) stateFn {
 	l.multiline()
-	l.emit(itemFilterText)
+	l.emit(syntax.TokenFilterText)
 	return lexIndents
 }
 
-func lexCode(l *lexer) stateFn {
+func lexCode(l *Lexer) stateFn {
 	if l.skipSpaces() == -1 {
 		l.multiline()
-		l.emit(itemCode)
+		l.emit(syntax.TokenCode)
 		return lexIndents
 	} else {
 		l.ignore()
-		l.emitLineByType(itemCode)
+		l.emitLineByType(syntax.TokenCode)
 		return lexEndLine
 	}
 }
-func lexComment(l *lexer) stateFn {
+func lexComment(l *Lexer) stateFn {
 	sp := l.next()
 	tp := l.peek()
 	if sp == '/' {
@@ -240,7 +299,7 @@ func lexComment(l *lexer) stateFn {
 		} else {
 			l.ignore()
 			l.multiline()
-			l.emit(itemComment)
+			l.emit(syntax.TokenComment)
 			return lexIndents
 		}
 	}
@@ -250,18 +309,18 @@ func lexComment(l *lexer) stateFn {
 //
 //
 
-func lexText(l *lexer) stateFn {
+func lexText(l *Lexer) stateFn {
 	if l.skipSpaces() == -1 {
 		l.ignore()
 		return lexEndLine
 	}
 	return text(l)
 }
-func lexLongText(l *lexer) stateFn {
+func lexLongText(l *Lexer) stateFn {
 	l.longtext = true
 	return text(l)
 }
-func text(l *lexer) stateFn {
+func text(l *Lexer) stateFn {
 	for {
 		switch r := l.next(); {
 		case r == '\\':
@@ -280,7 +339,7 @@ func text(l *lexer) stateFn {
 			if sp == '[' {
 				l.backup()
 				if l.pos > l.start {
-					l.emit(itemText)
+					l.emit(syntax.TokenText)
 				}
 				l.next()
 				l.next()
@@ -292,7 +351,7 @@ func text(l *lexer) stateFn {
 				return lexTags
 			}
 			if sp == '{' {
-				l.interpol(itemCodeBuffered)
+				l.interpol(syntax.TokenCodeBuffered)
 			}
 		// case r == '$':
 		// 	sp := l.peek()
@@ -302,13 +361,13 @@ func text(l *lexer) stateFn {
 		case r == '!':
 			sp := l.peek()
 			if sp == '{' {
-				l.interpol(itemCodeUnescaped)
+				l.interpol(syntax.TokenCodeUnescaped)
 			}
 		case r == ']':
 			if l.interpolation > 0 {
 				l.backup()
 				if l.pos > l.start {
-					l.emit(itemText)
+					l.emit(syntax.TokenText)
 				}
 				l.next()
 				// l.emit(itemInterpolationEnd)
@@ -318,13 +377,13 @@ func text(l *lexer) stateFn {
 			}
 		case r == eof:
 			l.backup()
-			l.emit(itemText)
+			l.emit(syntax.TokenText)
 			return lexEndLine
 		case r == '\n':
 			if l.longtext {
 				var (
 					indent int
-					pos    pos
+					pos    syntax.Pos
 				)
 				l.backup()
 				pos = l.pos
@@ -334,7 +393,7 @@ func text(l *lexer) stateFn {
 					if indent < l.depth {
 						l.pos = pos
 						if l.pos > l.start {
-							l.emit(itemText)
+							l.emit(syntax.TokenText)
 						}
 						l.longtext = false
 						return lexIndents
@@ -345,7 +404,7 @@ func text(l *lexer) stateFn {
 			} else {
 				l.backup()
 				if l.pos > l.start {
-					l.emit(itemText)
+					l.emit(syntax.TokenText)
 				}
 				return lexIndents
 			}
@@ -359,7 +418,7 @@ func text(l *lexer) stateFn {
 // EOF so the raw text still reaches the parser, which reports the malformed
 // escape at the backslash. The backslash stays in the text token; the parser
 // removes it and keeps the interpolation literal.
-func (l *lexer) skipEscapedInterpolation() {
+func (l *Lexer) skipEscapedInterpolation() {
 	l.next() // consume '{'
 	var quote rune
 	for {
@@ -388,10 +447,10 @@ func (l *lexer) skipEscapedInterpolation() {
 	}
 }
 
-func (l *lexer) interpol(item itemType) {
+func (l *Lexer) interpol(item syntax.TokenType) {
 	l.backup()
 	if l.pos > l.start {
-		l.emit(itemText)
+		l.emit(syntax.TokenText)
 	}
 	l.next()
 	l.next()
@@ -423,21 +482,21 @@ Loop:
 // headRequirement returns the missing part of a block keyword whose line head
 // is empty, so `if` with no condition is a diagnostic instead of a silently
 // dropped keyword.
-func headRequirement(w itemType) string {
+func headRequirement(w syntax.TokenType) string {
 	switch w {
-	case itemIf, itemUnless, itemCase, itemWhile:
+	case syntax.TokenIf, syntax.TokenUnless, syntax.TokenCase, syntax.TokenWhile:
 		return "needs a condition"
-	case itemEach, itemFor:
+	case syntax.TokenEach, syntax.TokenFor:
 		return `needs a loop expression, e.g. "each val in Items"`
-	case itemInclude:
+	case syntax.TokenInclude:
 		return "needs a file path"
-	case itemBlockAppend, itemBlockPrepend:
+	case syntax.TokenBlockAppend, syntax.TokenBlockPrepend:
 		return "needs a block name"
 	}
 	return "needs a value"
 }
 
-func lexTagName(l *lexer) stateFn {
+func lexTagName(l *Lexer) stateFn {
 	for {
 		switch r := l.next(); {
 		case isAlphaNumeric(r):
@@ -447,55 +506,55 @@ func lexTagName(l *lexer) stateFn {
 			word := l.input[l.start:l.pos]
 			if w, ok := key[word]; ok {
 				switch w {
-				case itemElse:
+				case syntax.TokenElse:
 					l.emit(w)
 					l.skipSpaces()
 					l.ignore()
 					return lexTags
-				case itemDoctype, itemExtends:
+				case syntax.TokenDoctype, syntax.TokenExtends:
 					if l.depth == 0 {
 						ss := l.skipSpaces()
 						l.ignore()
 						if ss != -1 {
 							l.emitLineByType(w)
-						} else if w == itemDoctype {
+						} else if w == syntax.TokenDoctype {
 							l.emit(w)
 						} else {
 							return l.errorf("extends needs a template path")
 						}
 						return lexEndLine
 					} else {
-						l.emit(itemTag)
+						l.emit(syntax.TokenTag)
 					}
-				case itemBlock:
+				case syntax.TokenBlock:
 					sp := l.skipSpaces()
 					l.ignore()
 					if sp == -1 {
-						l.emit(itemMixinBlock)
+						l.emit(syntax.TokenMixinBlock)
 					} else if strings.HasPrefix(l.input[l.pos:], "prepend ") {
 						l.toStopRune(' ', true)
 						l.skipSpaces()
 						l.ignore()
-						if !l.emitLineByType(itemBlockPrepend) {
-							return l.errorf("%s", headRequirement(itemBlockPrepend))
+						if !l.emitLineByType(syntax.TokenBlockPrepend) {
+							return l.errorf("%s", headRequirement(syntax.TokenBlockPrepend))
 						}
 					} else if strings.HasPrefix(l.input[l.pos:], "append ") {
 						l.toStopRune(' ', true)
 						l.skipSpaces()
 						l.ignore()
-						if !l.emitLineByType(itemBlockAppend) {
-							return l.errorf("%s", headRequirement(itemBlockAppend))
+						if !l.emitLineByType(syntax.TokenBlockAppend) {
+							return l.errorf("%s", headRequirement(syntax.TokenBlockAppend))
 						}
 					} else {
-						if !l.emitLineByType(itemBlock) {
+						if !l.emitLineByType(syntax.TokenBlock) {
 							return l.errorf("block needs a name")
 						}
 					}
 					return lexEndLine
-				case itemBlockAppend, itemBlockPrepend,
-					itemIf, itemUnless, itemCase,
-					itemEach, itemWhile, itemFor,
-					itemInclude:
+				case syntax.TokenBlockAppend, syntax.TokenBlockPrepend,
+					syntax.TokenIf, syntax.TokenUnless, syntax.TokenCase,
+					syntax.TokenEach, syntax.TokenWhile, syntax.TokenFor,
+					syntax.TokenInclude:
 
 					l.skipSpaces()
 					l.ignore()
@@ -503,14 +562,14 @@ func lexTagName(l *lexer) stateFn {
 						return l.errorf("%s %s", strings.ToLower(w.String()), headRequirement(w))
 					}
 					return lexEndLine
-				case itemMixin:
+				case syntax.TokenMixin:
 					l.skipSpaces()
 					l.ignore()
 					if !l.emitWordByType(w) {
 						return l.errorf("mixin needs a name")
 					}
 					return lexAfterTag
-				case itemCaseWhen:
+				case syntax.TokenCaseWhen:
 					l.skipSpaces()
 					l.ignore()
 					l.toStopColon()
@@ -520,20 +579,20 @@ func lexTagName(l *lexer) stateFn {
 					l.emit(w)
 				}
 			} else {
-				l.emit(itemTag)
+				l.emit(syntax.TokenTag)
 			}
 			return lexAfterTag
 		}
 	}
 }
 
-func lexAfterTag(l *lexer) stateFn {
+func lexAfterTag(l *Lexer) stateFn {
 	switch r := l.next(); {
 	case r == '(':
-		l.emit(itemAttrStart)
+		l.emit(syntax.TokenAttrStart)
 		return lexAttr
 	case r == '/':
-		l.emit(itemTagEnd)
+		l.emit(syntax.TokenTagEnd)
 		return lexAfterTag
 	case r == ':':
 		l.skipSpaces()
@@ -548,7 +607,7 @@ func lexAfterTag(l *lexer) stateFn {
 		if l.interpolation > 0 {
 			l.ignore()
 			if l.pos > l.start {
-				l.emit(itemText)
+				l.emit(syntax.TokenText)
 			}
 			l.interpolation -= 1
 			l.depth -= 1
@@ -563,7 +622,7 @@ func lexAfterTag(l *lexer) stateFn {
 		l.skipSpaces()
 		l.ignore()
 		l.depth += 1
-		if !l.emitLineByType(itemCodeBuffered) {
+		if !l.emitLineByType(syntax.TokenCodeBuffered) {
 			return l.errorf("buffered code is missing an expression")
 		}
 		return lexEndLine
@@ -572,7 +631,7 @@ func lexAfterTag(l *lexer) stateFn {
 			l.skipSpaces()
 			l.ignore()
 			l.depth += 1
-			if !l.emitLineByType(itemCodeUnescaped) {
+			if !l.emitLineByType(syntax.TokenCodeUnescaped) {
 				return l.errorf("buffered code is missing an expression")
 			}
 			return lexEndLine
@@ -617,13 +676,13 @@ func lexAfterTag(l *lexer) stateFn {
 // diagnostics point at the construct. Parentheses, brackets, braces and
 // quoted strings inside the expression are skipped so a `)` inside a string
 // does not end the spread group.
-func lexAttrSpread(l *lexer) stateFn {
+func lexAttrSpread(l *Lexer) stateFn {
 	const keyword = "attributes"
 	tokenPos := l.start
 	if !strings.HasPrefix(l.input[l.pos:], keyword) {
 		return l.errorf("expected 'attributes(' after '&'")
 	}
-	l.pos += pos(len(keyword))
+	l.pos += syntax.Pos(len(keyword))
 	for l.peek() == ' ' || l.peek() == '\t' {
 		l.next()
 	}
@@ -649,9 +708,9 @@ func lexAttrSpread(l *lexer) stateFn {
 			paren++
 		case r == ')':
 			if paren == 0 && bracket == 0 && brace == 0 {
-				exprEnd := l.pos - pos(l.width)
+				exprEnd := l.pos - l.width
 				expr := strings.TrimSpace(l.input[exprStart:exprEnd])
-				l.items <- item{itemAttrSpread, tokenPos, expr, l.line, l.depth}
+				l.items <- syntax.Token{Typ: syntax.TokenAttrSpread, Pos: tokenPos, Val: expr, Line: l.line, Depth: l.depth}
 				l.start = l.pos
 				return lexAfterTag
 			}
@@ -677,7 +736,7 @@ func lexAttrSpread(l *lexer) stateFn {
 
 // skipSpreadQuote consumes the rest of a single- or double-quoted string
 // inside a &attributes expression, including escaped runes.
-func (l *lexer) skipSpreadQuote(q rune) bool {
+func (l *Lexer) skipSpreadQuote(q rune) bool {
 	for {
 		r := l.next()
 		switch r {
@@ -694,7 +753,7 @@ func (l *lexer) skipSpreadQuote(q rune) bool {
 }
 
 // skipSpreadBacktick consumes a Go raw string inside a &attributes expression.
-func (l *lexer) skipSpreadBacktick() bool {
+func (l *Lexer) skipSpreadBacktick() bool {
 	for {
 		r := l.next()
 		if r == eof {
@@ -712,7 +771,7 @@ func (l *lexer) skipSpreadBacktick() bool {
 //
 //
 
-func lexAttr(l *lexer) stateFn {
+func lexAttr(l *Lexer) stateFn {
 	b1, b2, b3 := 0, 0, 0
 	for {
 		switch r := l.next(); {
@@ -742,10 +801,10 @@ func lexAttr(l *lexer) stateFn {
 			}
 			l.backup()
 			if l.pos > l.start {
-				l.emit(itemAttr)
+				l.emit(syntax.TokenAttr)
 			}
 			l.next()
-			l.emit(itemAttrEnd)
+			l.emit(syntax.TokenAttrEnd)
 			return lexAfterTag
 			// }
 		case r == '[':
@@ -765,36 +824,36 @@ func lexAttr(l *lexer) stateFn {
 		case r == ' ' || r == '\t':
 			l.backup()
 			if l.pos > l.start {
-				l.emit(itemAttr)
+				l.emit(syntax.TokenAttr)
 			}
 			l.skipSpaces()
-			l.emit(itemAttrSpace)
+			l.emit(syntax.TokenAttrSpace)
 		case r == '=':
 			if l.peek() == '=' {
 				l.toStopRune(' ', true)
-				l.emit(itemAttr)
+				l.emit(syntax.TokenAttr)
 				continue
 			}
 			l.backup()
-			l.emit(itemAttr)
+			l.emit(syntax.TokenAttr)
 			l.next()
-			l.emit(itemAttrEqual)
+			l.emit(syntax.TokenAttrEqual)
 		case r == '!':
 			if l.peek() == '=' {
 				l.backup()
-				l.emit(itemAttr)
+				l.emit(syntax.TokenAttr)
 				l.next()
 				l.next()
-				l.emit(itemAttrEqualUn)
+				l.emit(syntax.TokenAttrEqualUn)
 			}
 		case r == ',' || r == '\n':
 			if b1 == 0 && b2 == 0 && b3 == 0 {
 				l.backup()
 				if l.pos > l.start {
-					l.emit(itemAttr)
+					l.emit(syntax.TokenAttr)
 				}
 				l.next()
-				l.emit(itemAttrComma)
+				l.emit(syntax.TokenAttrComma)
 			}
 		case r == eof:
 			return l.errorf("unterminated attribute list: expected ')'")
@@ -813,7 +872,7 @@ func lexAttr(l *lexer) stateFn {
 //
 //
 
-func (l *lexer) emitWordByType(item itemType) bool {
+func (l *Lexer) emitWordByType(item syntax.TokenType) bool {
 	for {
 		if !isAlphaNumeric(l.next()) {
 			l.backup()
@@ -827,7 +886,7 @@ func (l *lexer) emitWordByType(item itemType) bool {
 	return false
 }
 
-func (l *lexer) emitLineByType(item itemType) bool {
+func (l *Lexer) emitLineByType(item syntax.TokenType) bool {
 	var r rune
 	for {
 		r = l.next()
@@ -844,7 +903,7 @@ func (l *lexer) emitLineByType(item itemType) bool {
 
 //
 
-func (l *lexer) skipSpaces() (out int) {
+func (l *Lexer) skipSpaces() (out int) {
 	for {
 		switch l.next() {
 		case ' ', '\t':
@@ -864,7 +923,7 @@ func (l *lexer) skipSpaces() (out int) {
 // contain its own delimiter (`@click="alert(\"hi\")"`) without ending the
 // token. The escape stays in the token; the emitter decodes it again so the
 // browser sees the string the template author wrote.
-func (l *lexer) toClosingQuote(q rune) {
+func (l *Lexer) toClosingQuote(q rune) {
 	for {
 		switch r := l.next(); {
 		case r == '\\':
@@ -888,7 +947,7 @@ func (l *lexer) toClosingQuote(q rune) {
 // branch body, the end of the line, or EOF. A colon inside a quoted string or a
 // bracket group is part of the when value (`when '10:30'`), not the body
 // separator.
-func (l *lexer) toStopColon() {
+func (l *Lexer) toStopColon() {
 	var (
 		quote rune
 		depth int
@@ -921,7 +980,7 @@ func (l *lexer) toStopColon() {
 	}
 }
 
-func (l *lexer) toStopRune(stopRune rune, backup bool) {
+func (l *Lexer) toStopRune(stopRune rune, backup bool) {
 	for {
 		switch r := l.next(); {
 		case r == stopRune:
@@ -936,10 +995,10 @@ func (l *lexer) toStopRune(stopRune rune, backup bool) {
 	}
 }
 
-func (l *lexer) multiline() {
+func (l *Lexer) multiline() {
 	var (
 		indent int
-		pos    pos
+		pos    syntax.Pos
 	)
 	for {
 		switch r := l.next(); {

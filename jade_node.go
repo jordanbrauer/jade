@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jordanbrauer/jade/internal/runtime"
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // attrSpread is one Pug `&attributes(expr)` suffix on a tag. Expr is the raw
@@ -18,7 +19,7 @@ import (
 // binding; Pos points at the `&` so diagnostics locate the spread.
 type attrSpread struct {
 	Expr string
-	Pos  pos
+	Pos  syntax.Pos
 }
 
 // attrSegment is one literal or dynamic piece of a bound interpolated attribute
@@ -106,7 +107,7 @@ func (v *attrValue) combinedExpr() string {
 
 type tagNode struct {
 	nodeType
-	pos
+	pos      syntax.Pos
 	tr       *tree
 	Nodes    []node
 	AttrName []string
@@ -119,7 +120,7 @@ type tagNode struct {
 	AttrFrags [][]string
 	// AttrFragPos mirrors AttrFrags with each fragment's source position, so a
 	// malformed interpolation diagnostic points at its attribute value.
-	AttrFragPos [][]pos
+	AttrFragPos [][]syntax.Pos
 	// AttrBound mirrors AttrName. A non-nil entry is an interpolated attribute
 	// value already translated by the binding pass; nil uses AttrCode as before.
 	AttrBound []*attrValue
@@ -128,10 +129,10 @@ type tagNode struct {
 	// with shorthand/static class and id values.
 	Spreads []attrSpread
 	TagName string
-	tagType itemType
+	tagType syntax.TokenType
 }
 
-func (t *tree) newTag(pos pos, name string, tagType itemType) *tagNode {
+func (t *tree) newTag(pos syntax.Pos, name string, tagType syntax.TokenType) *tagNode {
 	return &tagNode{tr: t, nodeType: nodeTag, pos: pos, TagName: name, tagType: tagType}
 }
 
@@ -147,7 +148,7 @@ func (l *tagNode) attr(a, b string, c bool) {
 	l.attrPos(a, b, c, l.pos)
 }
 
-func (l *tagNode) attrPos(a, b string, c bool, p pos) {
+func (l *tagNode) attrPos(a, b string, c bool, p syntax.Pos) {
 	for k, v := range l.AttrName {
 		// add to existing attribute
 		if v == a {
@@ -165,7 +166,7 @@ func (l *tagNode) attrPos(a, b string, c bool, p pos) {
 	l.AttrCode = append(l.AttrCode, b)
 	l.AttrUesc = append(l.AttrUesc, c)
 	l.AttrFrags = append(l.AttrFrags, []string{b})
-	l.AttrFragPos = append(l.AttrFragPos, []pos{p})
+	l.AttrFragPos = append(l.AttrFragPos, []syntax.Pos{p})
 	l.AttrBound = append(l.AttrBound, nil)
 }
 
@@ -439,9 +440,9 @@ func (l *tagNode) WriteIn(b io.Writer) {
 		fmt.Fprint(attr, tag__arg_end)
 	}
 	switch l.tagType {
-	case itemTagVoid:
+	case syntax.TokenTagVoid:
 		fmt.Fprintf(b, tag__void, l.TagName, attr)
-	case itemTagVoidInline:
+	case syntax.TokenTagVoidInline:
 		fmt.Fprintf(b, tag__void, l.TagName, attr)
 	default:
 		fmt.Fprintf(b, tag__bgn, l.TagName, attr)
@@ -466,9 +467,9 @@ func (l *tagNode) CopyTag() *tagNode {
 	for i := range l.AttrFrags {
 		n.AttrFrags[i] = append([]string(nil), l.AttrFrags[i]...)
 	}
-	n.AttrFragPos = make([][]pos, len(l.AttrFragPos))
+	n.AttrFragPos = make([][]syntax.Pos, len(l.AttrFragPos))
 	for i := range l.AttrFragPos {
-		n.AttrFragPos[i] = append([]pos(nil), l.AttrFragPos[i]...)
+		n.AttrFragPos[i] = append([]syntax.Pos(nil), l.AttrFragPos[i]...)
 	}
 	if len(l.AttrBound) > 0 {
 		n.AttrBound = make([]*attrValue, len(l.AttrBound))
@@ -496,11 +497,11 @@ func (l *tagNode) Copy() node {
 
 type condNode struct {
 	nodeType
-	pos
+	pos      syntax.Pos
 	tr       *tree
 	Nodes    []node
 	cond     string
-	condType itemType
+	condType syntax.TokenType
 
 	// Set by the binding pass for each/range nodes: the range expression and
 	// the Go template variable names declared for the loop (already
@@ -510,7 +511,7 @@ type condNode struct {
 	forKey  string
 }
 
-func (t *tree) newCond(pos pos, cond string, condType itemType) *condNode {
+func (t *tree) newCond(pos syntax.Pos, cond string, condType syntax.TokenType) *condNode {
 	return &condNode{tr: t, nodeType: nodeCond, pos: pos, cond: cond, condType: condType}
 }
 
@@ -529,13 +530,13 @@ func (l *condNode) String() string {
 }
 func (l *condNode) WriteIn(b io.Writer) {
 	switch l.condType {
-	case itemIf:
+	case syntax.TokenIf:
 		fmt.Fprintf(b, cond__if, l.cond)
-	case itemUnless:
+	case syntax.TokenUnless:
 		fmt.Fprintf(b, cond__unless, l.cond)
-	case itemWhile:
+	case syntax.TokenWhile:
 		fmt.Fprintf(b, cond__while, l.cond)
-	case itemFor, itemEach, itemForIfNotContain:
+	case syntax.TokenFor, syntax.TokenEach, syntax.TokenForIfNotContain:
 		switch {
 		case l.forVal == "":
 			l.tr.fail(l.pos, "malformed each: %q", l.cond)
@@ -625,7 +626,7 @@ func (l *condNode) Copy() node {
 // cannot know a caller's data type at compile time.
 type caseNode struct {
 	nodeType
-	pos
+	pos        syntax.Pos
 	tr         *tree
 	cond       string // case expression, resolved by the binding pass
 	Branches   []*caseBranch
@@ -637,12 +638,12 @@ type caseNode struct {
 // caseBranch is one when branch: the expression to compare against the case
 // expression, and the body rendered when it matches.
 type caseBranch struct {
-	pos   pos
+	pos   syntax.Pos
 	cond  string // when value expression, resolved by the binding pass
 	Nodes []node
 }
 
-func (t *tree) newCase(pos pos, cond string) *caseNode {
+func (t *tree) newCase(pos syntax.Pos, cond string) *caseNode {
 	return &caseNode{tr: t, nodeType: nodeCase, pos: pos, cond: cond}
 }
 
@@ -723,13 +724,13 @@ func copyNodes(ns []node) []node {
 
 type codeNode struct {
 	nodeType
-	pos
+	pos      syntax.Pos
 	tr       *tree
-	codeType itemType
+	codeType syntax.TokenType
 	Code     []byte // The text; may span newlines.
 }
 
-func (t *tree) newCode(pos pos, text string, codeType itemType) *codeNode {
+func (t *tree) newCode(pos syntax.Pos, text string, codeType syntax.TokenType) *codeNode {
 	return &codeNode{tr: t, nodeType: nodeCode, pos: pos, Code: []byte(text), codeType: codeType}
 }
 
@@ -740,22 +741,22 @@ func (t *codeNode) String() string {
 }
 func (t *codeNode) WriteIn(b io.Writer) {
 	switch t.codeType {
-	case itemCodeBuffered:
+	case syntax.TokenCodeBuffered:
 		// The binding pass already translated the expression.
 		if t.tr.isXML() {
 			fmt.Fprintf(b, code__xml_buffered, string(t.Code))
 		} else {
 			fmt.Fprintf(b, code__buffered, string(t.Code))
 		}
-	case itemCodeUnescaped:
+	case syntax.TokenCodeUnescaped:
 		fmt.Fprintf(b, code__unescaped, string(t.Code))
-	case itemCode:
+	case syntax.TokenCode:
 		fmt.Fprintf(b, code__longcode, string(t.Code))
-	case itemElse:
+	case syntax.TokenElse:
 		fmt.Fprint(b, code__else)
-	case itemElseIf:
+	case syntax.TokenElseIf:
 		fmt.Fprintf(b, code__else_if, string(t.Code))
-	case itemForElse:
+	case syntax.TokenForElse:
 		fmt.Fprint(b, code__for_else)
 	default:
 		t.tr.fail(t.pos, "unsupported code node %s", t.codeType)
@@ -775,13 +776,13 @@ func (t *codeNode) Copy() node {
 
 type blockNode struct {
 	nodeType
-	pos
+	pos       syntax.Pos
 	tr        *tree
-	blockType itemType
+	blockType syntax.TokenType
 	Name      string
 }
 
-func (t *tree) newBlock(pos pos, name string, textType itemType) *blockNode {
+func (t *tree) newBlock(pos syntax.Pos, name string, textType syntax.TokenType) *blockNode {
 	return &blockNode{tr: t, nodeType: nodeBlock, pos: pos, Name: name, blockType: textType}
 }
 
@@ -822,13 +823,13 @@ func (bn *blockNode) Copy() node {
 
 type textNode struct {
 	nodeType
-	pos
+	pos      syntax.Pos
 	tr       *tree
-	textType itemType
+	textType syntax.TokenType
 	Text     []byte // The text; may span newlines.
 }
 
-func (t *tree) newText(pos pos, text []byte, textType itemType) *textNode {
+func (t *tree) newText(pos syntax.Pos, text []byte, textType syntax.TokenType) *textNode {
 	return &textNode{tr: t, nodeType: nodeText, pos: pos, Text: text, textType: textType}
 }
 
@@ -840,13 +841,13 @@ func (t *textNode) String() string {
 func (t *textNode) WriteIn(b io.Writer) {
 	if t.tr.isXML() {
 		switch t.textType {
-		case itemHTMLTag:
+		case syntax.TokenHTMLTag:
 			// Raw markup lines and raw includes are explicit trusted XML; emit
 			// them through safeHTML so html/template does not parse or escape
 			// processing instructions, CDATA or raw tags.
 			fmt.Fprintf(b, code__unescaped, strconv.Quote(string(t.Text)))
 			return
-		case itemComment:
+		case syntax.TokenComment:
 			comment := string(t.Text)
 			if strings.Contains(comment, "--") || strings.HasSuffix(comment, "-") {
 				t.tr.fail(t.pos, "XML comment content must not contain \"--\" or end with \"-\"")
@@ -859,7 +860,7 @@ func (t *textNode) WriteIn(b io.Writer) {
 		}
 	}
 	switch t.textType {
-	case itemComment:
+	case syntax.TokenComment:
 		fmt.Fprintf(b, text__comment, t.Text)
 	default:
 		if !golang_mode {
@@ -883,7 +884,7 @@ func (t *textNode) Copy() node {
 
 type mixinNode struct {
 	nodeType
-	pos
+	pos       syntax.Pos
 	tr        *tree
 	Nodes     []node
 	AttrName  []string
@@ -891,10 +892,10 @@ type mixinNode struct {
 	RestArgs  []string // raw trailing argument expressions for a rest parameter
 	MixinName string
 	block     []node
-	tagType   itemType
+	tagType   syntax.TokenType
 }
 
-func (t *tree) newMixin(pos pos) *mixinNode {
+func (t *tree) newMixin(pos syntax.Pos) *mixinNode {
 	return &mixinNode{tr: t, nodeType: nodeMixin, pos: pos}
 }
 
@@ -912,7 +913,7 @@ func (l *mixinNode) attr(a, b string, c bool) {
 
 // attrPos ignores the source position: mixin arguments are expressions or
 // literal arguments, not tag attribute-value interpolation.
-func (l *mixinNode) attrPos(a, b string, c bool, _ pos) {
+func (l *mixinNode) attrPos(a, b string, c bool, _ syntax.Pos) {
 	l.attr(a, b, c)
 }
 
@@ -979,13 +980,13 @@ func (l *mixinNode) Copy() node {
 // including no block at all (which renders nothing, as in Pug).
 type mixinBlockNode struct {
 	nodeType
-	pos
+	pos      syntax.Pos
 	tr       *tree
 	Nodes    []node // caller block content; nil when the call passed none
 	resolved bool   // linked to a use; false is an internal invariant violation
 }
 
-func (t *tree) newMixinBlock(pos pos) *mixinBlockNode {
+func (t *tree) newMixinBlock(pos syntax.Pos) *mixinBlockNode {
 	return &mixinBlockNode{tr: t, nodeType: nodeMixinBlock, pos: pos}
 }
 
@@ -1060,12 +1061,12 @@ func (l *mixinNode) resolveBlockNodes(ns []node, owner *mixinNode, declared map[
 			out = append(out, v)
 		case *condNode:
 			inner := declared
-			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
+			if v.condType == syntax.TokenFor || v.condType == syntax.TokenEach || v.condType == syntax.TokenForIfNotContain {
 				// A loop declares its variables for the body only.
 				if key, val, _, ok := v.parseForArgs(); ok {
 					inner = declareNames(declared, key, val)
 				}
-			} else if isBlockPresence(v.cond) && (v.condType == itemIf || v.condType == itemUnless) && !declared["block"] {
+			} else if isBlockPresence(v.cond) && (v.condType == syntax.TokenIf || v.condType == syntax.TokenUnless) && !declared["block"] {
 				out = append(out, l.resolveBlockPresence(v, owner, declared)...)
 				continue
 			}
@@ -1134,7 +1135,7 @@ func validateBlockPresence(ns []node, declared map[string]bool) {
 		switch v := n.(type) {
 		case *condNode:
 			inner := declared
-			if v.condType == itemFor || v.condType == itemEach || v.condType == itemForIfNotContain {
+			if v.condType == syntax.TokenFor || v.condType == syntax.TokenEach || v.condType == syntax.TokenForIfNotContain {
 				// A loop declares its variables for the body only.
 				if key, val, _, ok := v.parseForArgs(); ok {
 					inner = declareNames(declared, key, val)
@@ -1156,7 +1157,7 @@ func validateBlockPresence(ns []node, declared map[string]bool) {
 			// body is validated when its definition is parsed.
 			validateBlockPresence(v.block, declared)
 		case *codeNode:
-			if v.codeType == itemElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
+			if v.codeType == syntax.TokenElseIf && !declared["block"] && isBlockPresence(string(v.Code)) {
 				// An else-if branch cannot be folded without restructuring the
 				// whole if chain, so the shape is a diagnostic instead of emitted
 				// source html/template would reject.
@@ -1173,7 +1174,7 @@ func validateBlockPresence(ns []node, declared map[string]bool) {
 // `{{ if }}` chain at a position the fold removed.
 func (l *mixinNode) resolveBlockPresence(c *condNode, owner *mixinNode, declared map[string]bool) []node {
 	present := len(owner.block) > 0
-	if c.condType == itemUnless {
+	if c.condType == syntax.TokenUnless {
 		present = !present
 	}
 	body, other, otherIsElseIf := splitBlockPresence(c.Nodes)
@@ -1196,9 +1197,9 @@ func splitBlockPresence(ns []node) (body, other []node, otherIsElseIf bool) {
 			continue
 		}
 		switch c.codeType {
-		case itemElse:
+		case syntax.TokenElse:
 			return ns[:i], ns[i+1:], false
-		case itemElseIf:
+		case syntax.TokenElseIf:
 			return ns[:i], ns[i:], true
 		}
 	}
@@ -1210,13 +1211,13 @@ func splitBlockPresence(ns []node) (body, other []node, otherIsElseIf bool) {
 
 type doctypeNode struct {
 	nodeType
-	pos
+	pos     syntax.Pos
 	tr      *tree
 	doctype string
 	xmlDecl bool // doctype xml in XML output mode: emit the PI as trusted text
 }
 
-func (t *tree) newDoctype(pos pos, text string) *doctypeNode {
+func (t *tree) newDoctype(pos syntax.Pos, text string) *doctypeNode {
 	doc := ""
 	xmlDecl := false
 	txt := strings.Trim(text, " ")
@@ -1293,13 +1294,13 @@ func (d *doctypeNode) Copy() node {
 // or executing any JavaScript.
 type filterNode struct {
 	nodeType
-	pos
+	pos  syntax.Pos
 	tr   *tree
 	Name string
 	HTML template.HTML
 }
 
-func (t *tree) newFilter(pos pos, name string, html template.HTML) *filterNode {
+func (t *tree) newFilter(pos syntax.Pos, name string, html template.HTML) *filterNode {
 	return &filterNode{tr: t, nodeType: nodeFilter, pos: pos, Name: name, HTML: html}
 }
 

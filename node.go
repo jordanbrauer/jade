@@ -7,6 +7,8 @@ package jade
 import (
 	"bytes"
 	"io"
+
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // var textFormat = "%s" // Changed to "%q" in tests for better error messages.
@@ -22,18 +24,9 @@ type node interface {
 	// To avoid type assertions, some XxxNodes also have specialized
 	// CopyXxx methods that return *XxxNode.
 	Copy() node
-	position() pos // byte position of start of node in full original input string
 	// tree returns the containing *tree.
 	// It is unexported so all implementations of Node are in this package.
 	tree() *tree
-}
-
-// pos represents a byte position in the original input text from which
-// this template was parsed.
-type pos int
-
-func (p pos) position() pos {
-	return p
 }
 
 // Nodes.
@@ -41,12 +34,12 @@ func (p pos) position() pos {
 // listNode holds a sequence of nodes.
 type listNode struct {
 	nodeType
-	pos
+	pos   syntax.Pos
 	tr    *tree
 	Nodes []node // The element nodes in lexical order.
 }
 
-func (t *tree) newList(pos pos) *listNode {
+func (t *tree) newList(pos syntax.Pos) *listNode {
 	return &listNode{tr: t, nodeType: nodeList, pos: pos}
 }
 

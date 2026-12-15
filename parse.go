@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io/fs"
 	"unicode/utf8"
+
+	"github.com/jordanbrauer/jade/internal/lexer"
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 // Tree is the representation of a single parsed template.
@@ -17,8 +20,8 @@ type tree struct {
 	text string    // text parsed to create the template (or its parent)
 
 	// Parsing only; cleared after parse.
-	lex       *lexer
-	token     [3]item // three-token lookahead for parser.
+	lex       *lexer.Lexer
+	token     [3]syntax.Token // three-token lookahead for parser.
 	peekCount int
 
 	mixin map[string]*mixinNode
@@ -52,11 +55,11 @@ func (t *tree) Copy() *tree {
 }
 
 // next returns the next token.
-func (t *tree) next() item {
+func (t *tree) next() syntax.Token {
 	if t.peekCount > 0 {
 		t.peekCount--
 	} else {
-		t.token[0] = t.lex.nextItem()
+		t.token[0] = t.lex.NextItem()
 	}
 	return t.token[t.peekCount]
 }
@@ -68,46 +71,46 @@ func (t *tree) backup() {
 
 // backup2 backs the input stream up two tokens.
 // The zeroth token is already there.
-func (t *tree) backup2(t1 item) {
+func (t *tree) backup2(t1 syntax.Token) {
 	t.token[1] = t1
 	t.peekCount = 2
 }
 
 // backup3 backs the input stream up three tokens
 // The zeroth token is already there.
-func (t *tree) backup3(t2, t1 item) { // Reverse order: we're pushing back.
+func (t *tree) backup3(t2, t1 syntax.Token) { // Reverse order: we're pushing back.
 	t.token[1] = t1
 	t.token[2] = t2
 	t.peekCount = 3
 }
 
 // peek returns but does not consume the next token.
-func (t *tree) peek() item {
+func (t *tree) peek() syntax.Token {
 	if t.peekCount > 0 {
 		return t.token[t.peekCount-1]
 	}
 	t.peekCount = 1
-	t.token[0] = t.lex.nextItem()
+	t.token[0] = t.lex.NextItem()
 	return t.token[0]
 }
 
 // nextNonSpace returns the next non-space token.
-func (t *tree) nextNonSpace() (token item) {
+func (t *tree) nextNonSpace() (token syntax.Token) {
 	for {
 		token = t.next()
-		if token.typ != itemIdent && token.typ != itemEndL && token.typ != itemEmptyLine {
+		if token.Typ != syntax.TokenIdent && token.Typ != syntax.TokenEndL && token.Typ != syntax.TokenEmptyLine {
 			break
 		}
 	}
-	// fmt.Println("\t\tnextNonSpace", token.val)
+	// fmt.Println("\t\tnextNonSpace", token.Val)
 	return token
 }
 
 // peekNonSpace returns but does not consume the next non-space token.
-func (t *tree) peekNonSpace() (token item) {
+func (t *tree) peekNonSpace() (token syntax.Token) {
 	for {
 		token = t.next()
-		if token.typ != itemIdent && token.typ != itemEndL && token.typ != itemEmptyLine {
+		if token.Typ != syntax.TokenIdent && token.Typ != syntax.TokenEndL && token.Typ != syntax.TokenEmptyLine {
 			break
 		}
 	}
@@ -118,14 +121,14 @@ func (t *tree) peekNonSpace() (token item) {
 // errorfAt formats the error at the supplied token's source position and
 // terminates processing. Callers that already hold the offending token use it
 // so a diagnostic does not drift to the next lookahead token.
-func (t *tree) errorfAt(tok item, format string, args ...interface{}) {
-	t.abort(t.diagnostic(tok.pos, format, args...))
+func (t *tree) errorfAt(tok syntax.Token, format string, args ...interface{}) {
+	t.abort(t.diagnostic(tok.Pos, format, args...))
 }
 
 // errorfAtCause is errorfAt with an underlying cause attached, so callers can
 // use errors.Is on the returned diagnostic (for example fs.ErrNotExist).
-func (t *tree) errorfAtCause(tok item, cause error, format string, args ...interface{}) {
-	diag := t.diagnostic(tok.pos, format, args...)
+func (t *tree) errorfAtCause(tok syntax.Token, cause error, format string, args ...interface{}) {
+	diag := t.diagnostic(tok.Pos, format, args...)
 	diag.Err = cause
 	t.abort(diag)
 }
@@ -140,20 +143,20 @@ func (t *tree) abort(err error) {
 // fail reports an emission-time diagnostic at a node's source position.
 // Emission only fails for states the parser should already have rejected, so a
 // failure is a diagnostic rather than placeholder text in the output.
-func (t *tree) fail(p pos, format string, args ...interface{}) {
+func (t *tree) fail(p syntax.Pos, format string, args ...interface{}) {
 	t.abort(t.diagnostic(p, format, args...))
 }
 
 // diagnostic builds a source-located error for the byte offset p in this
 // tree's source.
-func (t *tree) diagnostic(p pos, format string, args ...interface{}) *Error {
+func (t *tree) diagnostic(p syntax.Pos, format string, args ...interface{}) *Error {
 	line, col := t.lineCol(p)
 	return &Error{Name: t.Name, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
 }
 
 // lineCol maps a byte offset in the Pug source to a 1-based line and column.
 // Offsets outside the source are clamped instead of panicking.
-func (t *tree) lineCol(p pos) (line, col int) {
+func (t *tree) lineCol(p syntax.Pos) (line, col int) {
 	src := t.text
 	off := int(p)
 	if off < 0 {
@@ -189,7 +192,7 @@ func (t *tree) recover(errp *error) {
 	if t != nil {
 		name = t.Name
 		if t.lex != nil {
-			t.lex.drain()
+			t.lex.Drain()
 			t.lex = nil
 		}
 	}
@@ -206,7 +209,7 @@ func (t *tree) recover(errp *error) {
 func (t *tree) Parse(text []byte) (tree *tree, err error) {
 	defer t.recover(&err)
 	t.bound = false
-	t.lex = lex(t.Name, text)
+	t.lex = lexer.New(t.Name, text, TabSize)
 	t.text = string(text)
 	if t.path == "" {
 		t.path = pathKey(t.Name)

@@ -7,37 +7,39 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/jordanbrauer/jade/internal/syntax"
 )
 
 func (t *tree) topParse() {
-	t.Root = t.newList(t.peek().pos)
+	t.Root = t.newList(t.peek().Pos)
 	var (
 		ext   bool
 		token = t.nextNonSpace()
 	)
-	if token.typ == itemExtends {
+	if token.Typ == syntax.TokenExtends {
 		ext = true
 		t.Root.append(t.parseSubFile(token))
 		token = t.nextNonSpace()
 	}
 	for {
-		switch token.typ {
-		case itemInclude:
+		switch token.Typ {
+		case syntax.TokenInclude:
 			t.Root.append(t.parseInclude(token))
-		case itemBlock, itemBlockPrepend, itemBlockAppend:
+		case syntax.TokenBlock, syntax.TokenBlockPrepend, syntax.TokenBlockAppend:
 			if ext {
 				t.parseBlock(token)
 			} else {
 				t.Root.append(t.parseBlock(token))
 			}
-		case itemMixin:
-			t.mixin[token.val] = t.parseMixin(token)
-		case itemEOF:
+		case syntax.TokenMixin:
+			t.mixin[token.Val] = t.parseMixin(token)
+		case syntax.TokenEOF:
 			return
-		case itemExtends:
+		case syntax.TokenExtends:
 			t.errorfAt(token, `declaration of template inheritance ("extends") must be the first statement in the file; there can be only one extends per file`)
-		case itemError:
-			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
+		case syntax.TokenError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.Val))
 		default:
 			if ext {
 				t.errorfAt(token, `only include, named blocks and mixins can appear at the top level of an extending template`)
@@ -48,53 +50,53 @@ func (t *tree) topParse() {
 	}
 }
 
-func (t *tree) hub(token item) (n node) {
+func (t *tree) hub(token syntax.Token) (n node) {
 	for {
-		switch token.typ {
-		case itemDiv:
-			token.val = "div"
+		switch token.Typ {
+		case syntax.TokenDiv:
+			token.Val = "div"
 			fallthrough
-		case itemTag, itemTagInline, itemTagVoid, itemTagVoidInline:
+		case syntax.TokenTag, syntax.TokenTagInline, syntax.TokenTagVoid, syntax.TokenTagVoidInline:
 			return t.parseTag(token)
-		case itemText:
-			return t.newText(token.pos, t.unescapeTextInterpolation(token), token.typ)
-		case itemComment, itemHTMLTag:
-			return t.newText(token.pos, []byte(token.val), token.typ)
-		case itemCode:
+		case syntax.TokenText:
+			return t.newText(token.Pos, t.unescapeTextInterpolation(token), token.Typ)
+		case syntax.TokenComment, syntax.TokenHTMLTag:
+			return t.newText(token.Pos, []byte(token.Val), token.Typ)
+		case syntax.TokenCode:
 			t.errorfAt(token, "unbuffered code is not supported yet; use a data field or a template function")
-		case itemCodeBuffered, itemCodeUnescaped:
-			if strings.TrimSpace(token.val) == "" {
+		case syntax.TokenCodeBuffered, syntax.TokenCodeUnescaped:
+			if strings.TrimSpace(token.Val) == "" {
 				t.errorfAt(token, "buffered code is missing an expression")
 			}
-			return t.newCode(token.pos, token.val, token.typ)
-		case itemMixinBlock:
+			return t.newCode(token.Pos, token.Val, token.Typ)
+		case syntax.TokenMixinBlock:
 			if t.mixinDepth == 0 {
 				t.errorfAt(token, "block can only be used inside a mixin definition; name it to declare a template-inheritance block")
 			}
-			return t.newMixinBlock(token.pos)
-		case itemIf, itemUnless:
+			return t.newMixinBlock(token.Pos)
+		case syntax.TokenIf, syntax.TokenUnless:
 			return t.parseIf(token)
-		case itemWhile:
+		case syntax.TokenWhile:
 			t.errorfAt(token, "while is not supported; use each ... in ... for iteration")
-		case itemFor, itemEach:
+		case syntax.TokenFor, syntax.TokenEach:
 			return t.parseFor(token)
-		case itemCase:
+		case syntax.TokenCase:
 			return t.parseCase(token)
-		case itemCaseWhen:
+		case syntax.TokenCaseWhen:
 			t.errorfAt(token, `"when" must be a direct child of a case block`)
-		case itemCaseDefault:
+		case syntax.TokenCaseDefault:
 			t.errorfAt(token, `"default" must be a direct child of a case block`)
-		case itemBlock, itemBlockPrepend, itemBlockAppend:
+		case syntax.TokenBlock, syntax.TokenBlockPrepend, syntax.TokenBlockAppend:
 			if t.mixinDepth > 0 {
 				t.errorfAt(token, "a named template-inheritance block cannot be declared inside a mixin definition; use bare `block` for caller content")
 			}
 			return t.parseBlock(token)
-		case itemMixinCall:
+		case syntax.TokenMixinCall:
 			return t.parseMixinUse(token)
-		case itemInclude:
+		case syntax.TokenInclude:
 			return t.parseInclude(token)
-		case itemDoctype:
-			raw := strings.TrimSpace(token.val)
+		case syntax.TokenDoctype:
+			raw := strings.TrimSpace(token.Val)
 			head := raw
 			if i := strings.IndexAny(head, " \t"); i >= 0 {
 				head = head[:i]
@@ -107,15 +109,15 @@ func (t *tree) hub(token item) (n node) {
 					t.errorfAt(token, "doctype xml requires XML output mode; compile with jade.New(fsys, jade.WithOutputMode(jade.OutputXML))")
 				}
 			}
-			return t.newDoctype(token.pos, token.val)
-		case itemFilter:
+			return t.newDoctype(token.Pos, token.Val)
+		case syntax.TokenFilter:
 			return t.parseFilter(token)
-		case itemAttrSpread:
+		case syntax.TokenAttrSpread:
 			t.errorfAt(token, "&attributes must follow a tag")
-		case itemError:
-			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
+		case syntax.TokenError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.Val))
 		default:
-			t.errorfAt(token, "unexpected token %q (type %s)", token.val, token.typ)
+			t.errorfAt(token, "unexpected token %q (type %s)", token.Val, token.Typ)
 		}
 	}
 }
@@ -125,7 +127,7 @@ func (t *tree) hub(token item) (n node) {
 // compile time. The filter's trusted HTML is stored in a filter node and
 // emitted through safeHTML. `:go` is always rejected because code generation is
 // retired (decision-7); an unknown filter is a source-located diagnostic.
-func (t *tree) parseFilter(tk item) node {
+func (t *tree) parseFilter(tk syntax.Token) node {
 	if t.isXML() {
 		t.errorfAt(tk, "filters are not supported in XML output mode: filter output is trusted HTML, not guaranteed to be well-formed XML")
 	}
@@ -133,73 +135,73 @@ func (t *tree) parseFilter(tk item) node {
 Loop:
 	for {
 		token := t.nextNonSpace()
-		switch token.typ {
-		case itemFilterSubf:
-			in.Subfilter = token.val
-		case itemFilterArgs:
-			in.Args = token.val
-		case itemFilterText:
-			in.Body = dedentFilterBody(token.val)
+		switch token.Typ {
+		case syntax.TokenFilterSubf:
+			in.Subfilter = token.Val
+		case syntax.TokenFilterArgs:
+			in.Args = token.Val
+		case syntax.TokenFilterText:
+			in.Body = dedentFilterBody(token.Val)
 			break Loop
-		case itemError:
-			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
+		case syntax.TokenError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.Val))
 		default:
 			t.backup()
 			break Loop
 		}
 	}
-	if tk.val == "go" {
+	if tk.Val == "go" {
 		t.errorfAt(tk, ":go filter is not supported; Go code generation is retired")
 	}
-	filter, ok := t.filters[tk.val]
+	filter, ok := t.filters[tk.Val]
 	if !ok || filter == nil {
-		t.errorfAt(tk, "unknown filter :%s; register a server-side filter with jade.WithFilter", tk.val)
+		t.errorfAt(tk, "unknown filter :%s; register a server-side filter with jade.WithFilter", tk.Val)
 	}
 	html, err := invokeFilter(filter, in)
 	if err != nil {
-		t.errorfAtCause(tk, err, "filter :%s: %v", tk.val, err)
+		t.errorfAtCause(tk, err, "filter :%s: %v", tk.Val, err)
 	}
-	return t.newFilter(tk.pos, tk.val, html)
+	return t.newFilter(tk.Pos, tk.Val, html)
 }
 
-func (t *tree) parseTag(tk item) node {
+func (t *tree) parseTag(tk syntax.Token) node {
 	if t.isXML() {
-		switch strings.ToLower(tk.val) {
+		switch strings.ToLower(tk.Val) {
 		case "script", "style":
-			t.errorfAt(tk, "element %q is not supported in XML output mode: html/template treats it as a raw JS/CSS context and cannot XML-escape its content; use a non-script element or a raw XML line", tk.val)
+			t.errorfAt(tk, "element %q is not supported in XML output mode: html/template treats it as a raw JS/CSS context and cannot XML-escape its content; use a non-script element or a raw XML line", tk.Val)
 		}
 	}
 	var (
-		deep = tk.depth
-		tag  = t.newTag(tk.pos, tk.val, tk.typ)
+		deep = tk.Depth
+		tag  = t.newTag(tk.Pos, tk.Val, tk.Typ)
 	)
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
-		case token.depth > deep:
-			if tag.tagType == itemTagVoid || tag.tagType == itemTagVoidInline {
+		case token.Depth > deep:
+			if tag.tagType == syntax.TokenTagVoid || tag.tagType == syntax.TokenTagVoidInline {
 				break Loop
 			}
 			tag.append(t.hub(token))
-		case token.depth == deep:
-			switch token.typ {
-			case itemClass:
-				tag.attr("class", `"`+token.val+`"`, false)
-			case itemID:
-				tag.attr("id", `"`+token.val+`"`, false)
-			case itemAttrStart:
+		case token.Depth == deep:
+			switch token.Typ {
+			case syntax.TokenClass:
+				tag.attr("class", `"`+token.Val+`"`, false)
+			case syntax.TokenID:
+				tag.attr("id", `"`+token.Val+`"`, false)
+			case syntax.TokenAttrStart:
 				t.parseAttributes(tag, `"`)
-			case itemAttrSpread:
+			case syntax.TokenAttrSpread:
 				if t.isXML() {
 					t.errorfAt(token, "&attributes is not supported in XML output mode: attribute spread follows HTML attribute rules; write XML attributes explicitly")
 				}
-				expr := strings.TrimSpace(token.val)
+				expr := strings.TrimSpace(token.Val)
 				if expr == "" {
 					t.errorfAt(token, "&attributes is missing an expression")
 				}
-				tag.Spreads = append(tag.Spreads, attrSpread{Expr: expr, Pos: token.pos})
-			case itemTagEnd:
-				tag.tagType = itemTagVoid
+				tag.Spreads = append(tag.Spreads, attrSpread{Expr: expr, Pos: token.Pos})
+			case syntax.TokenTagEnd:
+				tag.tagType = syntax.TokenTagVoid
 				return tag
 			default:
 				break Loop
@@ -214,7 +216,7 @@ Loop:
 
 type pAttr interface {
 	attr(string, string, bool)
-	attrPos(string, string, bool, pos)
+	attrPos(string, string, bool, syntax.Pos)
 }
 
 func (t *tree) parseAttributes(tag pAttr, qw string) {
@@ -228,38 +230,38 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 		// neighbouring attribute.
 		unesc    bool
 		stack    = make([]string, 0, 4)
-		stackPos = make([]pos, 0, 4)
+		stackPos = make([]syntax.Pos, 0, 4)
 	)
-	flush := func(name, value string, p pos) {
+	flush := func(name, value string, p syntax.Pos) {
 		tag.attrPos(name, value, unesc, p)
 	}
 	for {
-		switch token := t.next(); token.typ {
-		case itemAttrSpace:
+		switch token := t.next(); token.Typ {
+		case syntax.TokenAttrSpace:
 			// skip
-		case itemAttr:
+		case syntax.TokenAttr:
 			// Backslash-escaped interpolation is literal text and is validated
 			// as a well-formed escape. Unescaped interpolation is parsed and
 			// bound by the binding pass once the complete attribute value (and
 			// its source position) is known; mixin arguments (qw == "") keep
 			// their literal handling.
-			if isQuoteQuoted(token.val) {
-				if _, ok := attrLiteral(token.val); ok {
-					_, _, badOffset, badSigil, malformed := scanAttrInterpolation(token.val)
+			if isQuoteQuoted(token.Val) {
+				if _, ok := attrLiteral(token.Val); ok {
+					_, _, badOffset, badSigil, malformed := scanAttrInterpolation(token.Val)
 					if malformed {
 						bad := token
-						bad.pos = token.pos + pos(badOffset)
-						bad.val = token.val[badOffset:]
+						bad.Pos = token.Pos + syntax.Pos(badOffset)
+						bad.Val = token.Val[badOffset:]
 						t.errorfAt(bad, "unterminated escaped interpolation (\\%c{...}): expected '}'", rune(badSigil))
 					}
 				}
 			}
 			switch {
 			case aname == "":
-				aname = token.val
+				aname = token.Val
 			case aname != "" && !equal:
-				flush(aname, qw+aname+qw, token.pos)
-				aname = token.val
+				flush(aname, qw+aname+qw, token.Pos)
+				aname = token.Val
 				unesc = false
 			case aname != "" && equal:
 				// A complete quoted value ends the attribute, so a following
@@ -269,10 +271,10 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				// template source. The value must be the whole collected
 				// value so an expression tail such as `Count ? "many" : "few"`
 				// is never split.
-				if len(stack) == 1 && isBareAttrName(token.val) {
+				if len(stack) == 1 && isBareAttrName(token.Val) {
 					if _, prevLiteral := attrLiteral(stack[0]); prevLiteral {
 						flush(aname, stack[0], stackPos[0])
-						aname = token.val
+						aname = token.Val
 						stack = stack[:0]
 						stackPos = stackPos[:0]
 						equal = false
@@ -280,11 +282,11 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 						continue
 					}
 				}
-				stack = append(stack, token.val)
-				stackPos = append(stackPos, token.pos)
+				stack = append(stack, token.Val)
+				stackPos = append(stackPos, token.Pos)
 			}
-		case itemAttrEqual, itemAttrEqualUn:
-			newUnesc := token.typ == itemAttrEqualUn
+		case syntax.TokenAttrEqual, syntax.TokenAttrEqualUn:
+			newUnesc := token.Typ == syntax.TokenAttrEqualUn
 			equal = true
 			switch len_stack := len(stack); {
 			case len_stack == 0 && aname != "":
@@ -303,7 +305,7 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				t.errorfAt(token, "unexpected '=' in attribute list")
 			}
 			unesc = newUnesc
-		case itemAttrComma:
+		case syntax.TokenAttrComma:
 			equal = false
 			switch len_stack := len(stack); {
 			case len_stack > 0 && aname != "":
@@ -312,30 +314,30 @@ func (t *tree) parseAttributes(tag pAttr, qw string) {
 				stack = stack[:0]
 				stackPos = stackPos[:0]
 			case len_stack == 0 && aname != "":
-				flush(aname, qw+aname+qw, token.pos)
+				flush(aname, qw+aname+qw, token.Pos)
 				aname = ""
 			}
 			unesc = false
-		case itemAttrEnd:
+		case syntax.TokenAttrEnd:
 			switch len_stack := len(stack); {
 			case len_stack > 0 && aname != "":
 				flush(aname, strings.Join(stack, " "), stackPos[0])
 			case len_stack > 0 && aname == "":
 				for i, a := range stack {
-					p := pos(0)
+					p := syntax.Pos(0)
 					if i < len(stackPos) {
 						p = stackPos[i]
 					}
 					tag.attrPos(a, a, unesc, p)
 				}
 			case len_stack == 0 && aname != "":
-				flush(aname, qw+aname+qw, token.pos)
+				flush(aname, qw+aname+qw, token.Pos)
 			}
 			return
-		case itemError:
-			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
+		case syntax.TokenError:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.Val))
 		default:
-			t.errorfAt(token, "unexpected %q in attribute list", token.val)
+			t.errorfAt(token, "unexpected %q in attribute list", token.Val)
 		}
 	}
 }
@@ -359,28 +361,28 @@ func isBareAttrName(s string) bool {
 	return true
 }
 
-func (t *tree) parseIf(tk item) node {
+func (t *tree) parseIf(tk syntax.Token) node {
 	var (
-		deep = tk.depth
-		cond = t.newCond(tk.pos, tk.val, tk.typ)
+		deep = tk.Depth
+		cond = t.newCond(tk.Pos, tk.Val, tk.Typ)
 	)
-	if isBlockPresence(tk.val) && t.mixinDepth == 0 {
-		t.errorfAt(tk, "the %q presence test is only valid inside a mixin definition", strings.TrimSpace(tk.val))
+	if isBlockPresence(tk.Val) && t.mixinDepth == 0 {
+		t.errorfAt(tk, "the %q presence test is only valid inside a mixin definition", strings.TrimSpace(tk.Val))
 	}
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
-		case token.depth > deep:
+		case token.Depth > deep:
 			cond.append(t.hub(token))
-		case token.depth == deep:
-			switch token.typ {
-			case itemElse:
+		case token.Depth == deep:
+			switch token.Typ {
+			case syntax.TokenElse:
 				ni := t.peek()
-				if ni.typ == itemIf {
+				if ni.Typ == syntax.TokenIf {
 					token = t.next()
-					cond.append(t.newCode(token.pos, token.val, itemElseIf))
+					cond.append(t.newCode(token.Pos, token.Val, syntax.TokenElseIf))
 				} else {
-					cond.append(t.newCode(token.pos, token.val, token.typ))
+					cond.append(t.newCode(token.Pos, token.Val, token.Typ))
 				}
 			default:
 				break Loop
@@ -393,23 +395,23 @@ Loop:
 	return cond
 }
 
-func (t *tree) parseFor(tk item) node {
+func (t *tree) parseFor(tk syntax.Token) node {
 	var (
-		deep = tk.depth
-		cond = t.newCond(tk.pos, tk.val, tk.typ)
+		deep = tk.Depth
+		cond = t.newCond(tk.Pos, tk.Val, tk.Typ)
 	)
 	if _, _, src, ok := cond.parseForArgs(); !ok || strings.TrimSpace(src) == "" {
-		t.errorfAt(tk, "malformed %s: expected %q or %q", strings.ToLower(tk.typ.String()), "val in expr", "val, key in expr")
+		t.errorfAt(tk, "malformed %s: expected %q or %q", strings.ToLower(tk.Typ.String()), "val in expr", "val, key in expr")
 	}
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
-		case token.depth > deep:
+		case token.Depth > deep:
 			cond.append(t.hub(token))
-		case token.depth == deep:
-			if token.typ == itemElse {
-				cond.condType = itemForIfNotContain
-				cond.append(t.newCode(token.pos, token.val, itemForElse))
+		case token.Depth == deep:
+			if token.Typ == syntax.TokenElse {
+				cond.condType = syntax.TokenForIfNotContain
+				cond.append(t.newCode(token.Pos, token.Val, syntax.TokenForElse))
 			} else {
 				break Loop
 			}
@@ -430,44 +432,44 @@ Loop:
 // the default, a missing when value, several values in one when, a comment at
 // branch level, and anything else directly inside the case body. A when
 // or default outside a case block is diagnosed where it appears (hub).
-func (t *tree) parseCase(tk item) node {
+func (t *tree) parseCase(tk syntax.Token) node {
 	var (
-		deep = tk.depth
-		c    = t.newCase(tk.pos, tk.val)
+		deep = tk.Depth
+		c    = t.newCase(tk.Pos, tk.Val)
 	)
 	for {
 		token := t.nextNonSpace()
-		if token.depth <= deep {
+		if token.Depth <= deep {
 			// A dedent, a sibling at the case's own level, or EOF ends the block.
 			// Backup so the caller sees the token again.
 			t.backup()
 			break
 		}
-		switch token.typ {
-		case itemCaseWhen:
+		switch token.Typ {
+		case syntax.TokenCaseWhen:
 			if c.hasDefault {
 				t.errorfAt(token, `when after default is unreachable; write the default branch last`)
 			}
-			if strings.TrimSpace(token.val) == "" {
+			if strings.TrimSpace(token.Val) == "" {
 				t.errorfAt(token, "when is missing a value")
 			}
-			if hasTopLevelComma(token.val) {
+			if hasTopLevelComma(token.Val) {
 				t.errorfAt(token, `multiple when values are not supported; write one when branch per value`)
 			}
-			c.appendWhen(&caseBranch{pos: token.pos, cond: token.val, Nodes: t.parseCaseBody(token)})
-		case itemCaseDefault:
+			c.appendWhen(&caseBranch{pos: token.Pos, cond: token.Val, Nodes: t.parseCaseBody(token)})
+		case syntax.TokenCaseDefault:
 			if c.hasDefault {
 				t.errorfAt(token, "duplicate default branch in case block")
 			}
 			c.appendDefault(t.parseCaseBody(token))
-		case itemError:
+		case syntax.TokenError:
 			// A lexer error (for example inconsistent indentation) must surface as
 			// itself, not as a case-body shape error that hides the real problem.
-			t.errorfAt(token, "%s", strings.TrimSpace(token.val))
-		case itemComment:
+			t.errorfAt(token, "%s", strings.TrimSpace(token.Val))
+		case syntax.TokenComment:
 			t.errorfAt(token, "a comment cannot appear directly inside a case block; move it above the case or inside a branch")
 		default:
-			t.errorfAt(token, "case body must be a when or default branch, not %q", token.val)
+			t.errorfAt(token, "case body must be a when or default branch, not %q", token.Val)
 		}
 	}
 	if len(c.Branches) == 0 {
@@ -478,11 +480,11 @@ func (t *tree) parseCase(tk item) node {
 
 // parseCaseBody collects the body of one when or default branch: every node
 // indented deeper than the branch head.
-func (t *tree) parseCaseBody(head item) []node {
+func (t *tree) parseCaseBody(head syntax.Token) []node {
 	var nodes []node
 	for {
 		token := t.nextNonSpace()
-		if token.depth <= head.depth {
+		if token.Depth <= head.Depth {
 			t.backup()
 			return nodes
 		}
@@ -523,23 +525,23 @@ func hasTopLevelComma(s string) bool {
 	return false
 }
 
-func (t *tree) parseMixin(tk item) *mixinNode {
+func (t *tree) parseMixin(tk syntax.Token) *mixinNode {
 	var (
-		deep  = tk.depth
-		mixin = t.newMixin(tk.pos)
+		deep  = tk.Depth
+		mixin = t.newMixin(tk.Pos)
 	)
 	t.mixinDepth++
 	defer func() { t.mixinDepth-- }()
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
-		case token.depth > deep:
+		case token.Depth > deep:
 			mixin.append(t.hub(token))
-		case token.depth == deep:
-			switch token.typ {
-			case itemAttrStart:
+		case token.Depth == deep:
+			switch token.Typ {
+			case syntax.TokenAttrStart:
 				t.parseAttributes(mixin, "")
-			case itemAttrSpread:
+			case syntax.TokenAttrSpread:
 				t.errorfAt(token, "&attributes is only supported on tags, not mixin calls")
 			default:
 				break Loop
@@ -571,13 +573,13 @@ Loop:
 	return mixin
 }
 
-func (t *tree) parseMixinUse(tk item) node {
-	tMix, ok := t.mixin[tk.val]
+func (t *tree) parseMixinUse(tk syntax.Token) node {
+	tMix, ok := t.mixin[tk.Val]
 	if !ok {
-		t.errorfAt(tk, "mixin %q must be declared before use", tk.val)
+		t.errorfAt(tk, "mixin %q must be declared before use", tk.Val)
 	}
 	var (
-		deep  = tk.depth
+		deep  = tk.Depth
 		mixin = tMix.CopyMixin()
 	)
 	// The copy's body keeps the declaration's tree for diagnostics inside the
@@ -585,7 +587,7 @@ func (t *tree) parseMixinUse(tk item) node {
 	// calling template. Without this an argument error in an included mixin use
 	// would be reported against the declaration's file and line.
 	mixin.tr = t
-	mixin.pos = tk.pos
+	mixin.pos = tk.Pos
 	// CopyMixin retains a use's arguments so a mixin call nested inside a
 	// mixin body survives expansion. A declaration copy must start empty so
 	// the use-site arguments collected below map onto the declaration names.
@@ -596,13 +598,13 @@ func (t *tree) parseMixinUse(tk item) node {
 Loop:
 	for {
 		switch token := t.nextNonSpace(); {
-		case token.depth > deep:
+		case token.Depth > deep:
 			mixin.appendToBlock(t.hub(token))
-		case token.depth == deep:
-			switch token.typ {
-			case itemAttrStart:
+		case token.Depth == deep:
+			switch token.Typ {
+			case syntax.TokenAttrStart:
 				t.parseAttributes(mixin, "")
-			case itemAttrSpread:
+			case syntax.TokenAttrSpread:
 				t.errorfAt(token, "&attributes is only supported on tags, not mixin calls")
 			default:
 				break Loop
@@ -632,10 +634,10 @@ Loop:
 		}
 	}
 	if use < minArgs {
-		t.errorfAt(tk, "mixin %q needs at least %d argument(s), got %d", tk.val, minArgs, use)
+		t.errorfAt(tk, "mixin %q needs at least %d argument(s), got %d", tk.Val, minArgs, use)
 	}
 	if !declRest && use > fixedCount {
-		t.errorfAt(tk, "mixin %q accepts at most %d argument(s), got %d", tk.val, fixedCount, use)
+		t.errorfAt(tk, "mixin %q accepts at most %d argument(s), got %d", tk.Val, fixedCount, use)
 	}
 
 	codes := make([]string, fixedCount)
@@ -669,11 +671,11 @@ Loop:
 	return mixin
 }
 
-func (t *tree) parseBlock(tk item) *blockNode {
-	block := t.newList(tk.pos)
+func (t *tree) parseBlock(tk syntax.Token) *blockNode {
+	block := t.newList(tk.Pos)
 	for {
 		token := t.nextNonSpace()
-		if token.depth > tk.depth {
+		if token.Depth > tk.Depth {
 			block.append(t.hub(token))
 		} else {
 			break
@@ -681,34 +683,34 @@ func (t *tree) parseBlock(tk item) *blockNode {
 	}
 	t.backup()
 	var suf string
-	switch tk.typ {
-	case itemBlockPrepend:
+	switch tk.Typ {
+	case syntax.TokenBlockPrepend:
 		suf = "_prepend"
-	case itemBlockAppend:
+	case syntax.TokenBlockAppend:
 		suf = "_append"
 	}
-	t.block[tk.val+suf] = block
-	return t.newBlock(tk.pos, tk.val, tk.typ)
+	t.block[tk.Val+suf] = block
+	return t.newBlock(tk.Pos, tk.Val, tk.Typ)
 }
 
-func (t *tree) parseInclude(tk item) *listNode {
-	switch ext := path.Ext(pathKey(tk.val)); ext {
+func (t *tree) parseInclude(tk syntax.Token) *listNode {
+	switch ext := path.Ext(pathKey(tk.Val)); ext {
 	case ".jade", ".pug", "":
 		return t.parseSubFile(tk)
 	case ".js", ".css", ".tpl", ".md":
 		// Raw includes are inlined verbatim; they are never compiled as Pug.
-		_, bb, err := t.resolveInclude(tk.val)
+		_, bb, err := t.resolveInclude(tk.Val)
 		if err != nil {
-			t.errorfAtCause(tk, err, "include %q: %v", tk.val, err)
+			t.errorfAtCause(tk, err, "include %q: %v", tk.Val, err)
 		}
-		ln := t.newList(tk.pos)
+		ln := t.newList(tk.Pos)
 		// Raw includes are verbatim content, not escaped Pug text. Mark them
 		// like raw markup lines so XML output mode emits them as trusted raw
 		// XML while HTML output mode keeps the same passthrough emission.
-		ln.append(t.newText(tk.pos, bb, itemHTMLTag))
+		ln.append(t.newText(tk.Pos, bb, syntax.TokenHTMLTag))
 		return ln
 	default:
-		t.errorfAt(tk, "include %q: file extension %q is not supported", tk.val, ext)
+		t.errorfAt(tk, "include %q: file extension %q is not supported", tk.Val, ext)
 		return nil
 	}
 }
@@ -717,15 +719,15 @@ func (t *tree) parseInclude(tk item) *listNode {
 // and mixins are shared with the sub-template so an extending page composes
 // with its layout. Diagnostics from the sub-template keep their own file and
 // line instead of being wrapped in the caller's position.
-func (t *tree) parseSubFile(tk item) *listNode {
-	resolved, bb, err := t.resolveInclude(tk.val)
+func (t *tree) parseSubFile(tk syntax.Token) *listNode {
+	resolved, bb, err := t.resolveInclude(tk.Val)
 	if err != nil {
-		t.errorfAtCause(tk, err, "%s %q: %v", includeVerb(tk.typ), tk.val, err)
+		t.errorfAtCause(tk, err, "%s %q: %v", includeVerb(tk.Typ), tk.Val, err)
 	}
 	for _, seen := range t.stack {
 		if seen == resolved {
 			chain := append(append([]string(nil), t.stack...), resolved)
-			t.errorfAt(tk, "%s cycle: %s", includeVerb(tk.typ), strings.Join(chain, " -> "))
+			t.errorfAt(tk, "%s cycle: %s", includeVerb(tk.Typ), strings.Join(chain, " -> "))
 		}
 	}
 
@@ -749,8 +751,8 @@ func (t *tree) parseSubFile(tk item) *listNode {
 }
 
 // includeVerb returns the source keyword for an include or extends token.
-func includeVerb(t itemType) string {
-	if t == itemExtends {
+func includeVerb(t syntax.TokenType) string {
+	if t == syntax.TokenExtends {
 		return "extends"
 	}
 	return "include"
