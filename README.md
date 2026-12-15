@@ -1,80 +1,31 @@
-# jade — Pug-shaped templates for Go
+# jade
 
-**Status:** early fork. Fork hygiene, the scope/binding pass, the executable
-fixture harness, source-located diagnostics, the FS-aware compiler, frontend
-attribute preservation, the Go expression language, the decision-14
-trusted-output markers, and the server-side filter registry are implemented.
-Not yet production-ready and not yet tagged for consumer adoption.
+**Pug-shaped templates for Go.**
 
-`jade` is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
-that compiles a documented **Pug-shaped** template syntax to Go
-`html/template` source. Go's `html/template` still parses and executes the
-result, so contextual escaping stays in charge.
+`jade` is a standalone Go library that compiles Pug-shaped template syntax into
+Go `html/template` source. `html/template` parses and executes the result, so
+its contextual escaping remains in charge.
 
-The goal is a pleasant presentation-layer syntax for Go server-rendered apps
-and documentation themes — not a Pug/JavaScript implementation.
+The compiler is intentionally not a JavaScript runtime and not a Go code
+generator. Templates use one Go expression language, server-side filters, and
+explicit trusted-output markers.
 
 ```text
-Pug-shaped source  ->  html/template source  ->  HTML
+.pug source  ->  jade compiler  ->  html/template source  ->  html/template  ->  HTML
 ```
 
-## What this is
+**Status:** pre-1.0. The v1 compiler feature set is implemented and covered by
+executable tests, but the API may change before a tagged release.
 
-- A runtime compiler: templates are compiled at load time, then rendered by
-  `html/template`.
-- Pug-shaped syntax with one Go expression language: bare identifiers resolve
-  to the data root, and arithmetic, comparisons, boolean logic, selectors,
-  calls, a simple ternary, and index/slice translate to template helpers with
-  Go semantics.
-- Canonical extension `.pug`; `.jade` remains a compatibility alias
-  (decision-12).
-- A compiler that preserves HTMX, Alpine and Tailwind attributes verbatim.
-- Attribute spread: `&attributes(map)` emits map entries as attributes, merges
-  `class` with spaces, resolves `id`/duplicate conflicts last-write-wins, and
-  escapes values with boolean and non-map diagnostics.
-- Attribute-value interpolation: quoted attributes support `#{expr}` escaped
-  and `!{expr}` trusted server-side interpolation with attribute-context
-  escaping, while ordinary HTMX/Alpine/Tailwind quoted values stay opaque.
-- An explicit trusted-output escape hatch: `!{}` and `!=` call `safeHTML`
-  (decision-14), while `#{}` and `=` stay contextually escaped.
-- Server-side filters: registered Go filters run at compile time; `:markdown`
-  renders CommonMark to trusted HTML, unknown filters fail with source-located
-  diagnostics, and `:go` remains retired.
-- Explicit XML output mode (`jade.WithOutputMode(jade.OutputXML)`):
-  `doctype xml` emits a real XML declaration, text/attributes are XML-escaped
-  with `encoding/xml` rules, and XML-incompatible HTML constructs fail with
-  source-located diagnostics. The expression language is unchanged.
-- An FS-aware compiler for `include`/`extends` over `io/fs`, bound to the
-  caller's filesystem or theme overlay (`jade.New(fsys, ...)`).
-- A standalone library any Go program can consume through a thin adapter.
+## Install
 
-## What this is not
+```bash
+go get github.com/jordanbrauer/jade
+```
 
-- Not a JavaScript runtime and not a Pug/JS semantics implementation.
-- Not a Go code generator. The upstream `cmd/jade` mode is retired.
-- Not full Pug 3 compatibility. We ship an honest subset and fail unsupported
-  constructs with source-located diagnostics.
-- Not a replacement for `html/template`'s escaping or Go's expression
-  semantics.
-- Not a view engine. Consumers own template sets, funcs, data files,
-  Lua/Teal/Fennel integration, caching, and site rendering.
+Requires Go 1.26.11 or newer (pinned in `go.mod`).
 
-## Why fork
-
-Upstream v1.1.3's `html/template` mode is a text emitter, not a working Pug
-renderer: `each` emits loop variables in comments, producing invalid
-`html/template`, and upstream tests compare emitted text without executing it.
-The fork replaces the expression/scope model, adds executable tests, and keeps
-the compile-to-`html/template` architecture.
-
-See [`PLAN.md`](PLAN.md) for the design and the supported Pug subset,
-[`docs/decision-map.md`](docs/decision-map.md) for decision statuses and
-grooming questions, and [`docs/compiler-api.md`](docs/compiler-api.md) for the
-compiler API and behavior contract.
-
-## Current usage
-
-The package currently preserves the upstream `Parse` entry point:
+## Quick start
 
 ```go
 package main
@@ -88,16 +39,38 @@ import (
 )
 
 func main() {
-	source := []byte("p= Message\n")
-	compiled, err := jade.Parse("hello.pug", source)
+	source := []byte(`
+doctype html
+html(lang="en")
+  head
+    title= Title
+  body
+    h1= Title
+    if Count > 2 && Enabled
+      p many
+    each val, key in Items
+      li(data-key=key)= val
+`)
+
+	compiled, err := jade.Parse("page.pug", source)
 	if err != nil {
 		panic(err)
 	}
 
-	tmpl := template.Must(template.New("hello").Parse(compiled))
+	tmpl := template.Must(
+		template.New("page").
+			Funcs(jade.RuntimeFuncMap()).
+			Parse(compiled),
+	)
 
 	var out bytes.Buffer
-	if err := tmpl.Execute(&out, map[string]string{"Message": "hi"}); err != nil {
+	err = tmpl.Execute(&out, map[string]any{
+		"Title":   "Demo",
+		"Count":   3,
+		"Enabled": true,
+		"Items":   []string{"alpha", "beta"},
+	})
+	if err != nil {
 		panic(err)
 	}
 
@@ -105,134 +78,38 @@ func main() {
 }
 ```
 
-### Compiling includes and extends
+Merge `jade.RuntimeFuncMap()` before parsing compiled output. It supplies the
+runtime helpers emitted source may reference (`safeHTML`, arithmetic/ternary,
+`list`, `spreadAttrs`, and XML helpers). App functions can be merged in the
+same `FuncMap`.
 
-`jade.New` builds an FS-aware compiler. `include` and `extends` resolve
-relative to the including template through the `fs.FS` you supply, so an
-`embed.FS`, `os.DirFS` or merged theme overlay works without the compiler
-touching the OS filesystem:
+## Features
 
-```go
-// viewsFS is the caller's embed.FS, os.DirFS or merged theme overlay.
-compiler := jade.New(viewsFS) // or jade.New(viewsFS, jade.WithDir("views"))
+- Pug-shaped syntax: indentation, tags, attributes, text, interpolation,
+  conditionals, iteration, `case`, mixins with arguments/rest parameters/blocks,
+  includes, and `extends`/`block` inheritance.
+- One Go expression language: bare identifiers resolve to the data root,
+  `$name` stays a template variable, operators translate to template helpers,
+  and bracket access becomes `index`/`slice`.
+- `html/template` escaping by default; `!{}` and `!=` are the explicit trusted
+  output escape hatch through `safeHTML`.
+- FS-aware includes and extends over `io/fs` — works with `embed.FS`,
+  `os.DirFS`, or a caller-supplied overlay filesystem.
+- Attribute preservation for HTMX, Alpine, and Tailwind, plus server-side
+  attribute interpolation and `&attributes(map)` spreading.
+- Server-side compile-time filters with a built-in `:markdown` filter
+  (CommonMark via goldmark in safe mode) and a per-compiler custom registry.
+- Explicit XML output mode with `encoding/xml` escaping.
+- Source-located `*jade.Error` diagnostics. Failed compiles return no template
+  source; compiler panics are converted into diagnostics and the parser is
+  fuzz-tested.
+- No JavaScript execution, no Go code generation, and no framework dependency.
 
-compiled, err := compiler.Compile("pages/home.pug", source)
-if err != nil {
-	panic(err)
-}
+## Expressions
 
-// Bind the method to a standard preprocessor shape in the consumer:
-type Preprocessor func(name string, source []byte) (string, error)
-var preprocess Preprocessor = compiler.Preprocess
-```
-
-`Compile` and `Preprocess` return the same source. Extensionless paths prefer
-`.pug` (canonical) and then the `.jade` alias. `.pug`/`.jade` includes are
-compiled and composed; `.js`, `.css`, `.tpl` and `.md` includes are copied
-verbatim; other extensions are diagnostics. Missing includes, include cycles
-and `extends` cycles fail with the file, line and column, and a failed compile
-returns no template source.
-
-Every `.pug`/`.jade` file is an ordinary template: there is no page or include
-marker, so the caller decides which compiled template to render (decision-11).
-The package-level `jade.Preprocess(name, source)` and `jade.Parse` keep working
-without a compiler; relative includes then read through the OS filesystem.
-
-### Server-side filters
-
-Pug filters (`:name`) run Go code at compile time, not JavaScript. `:markdown`
-is built in and renders inline or indented CommonMark blocks to trusted HTML
-through `safeHTML`; Markdown output is not re-parsed as template source. The
-filter registry is per-compiler and extensible without mutable global state:
-
-```go
-compiler := jade.New(viewsFS,
-	jade.WithFilter("badge", func(in jade.FilterInput) (template.HTML, error) {
-		return template.HTML("<span class=\"badge\">" + strings.ToUpper(in.Body) + "</span>"), nil
-	}),
-)
-```
-
-`WithFilter` registers or replaces one filter and `WithFilters` copies a map of
-them. Registered filters receive the dedented body plus raw `Args` and
-`Subfilter` text from `:name:sub(args)`. Filter errors and unknown filter names
-are source-located `*jade.Error` diagnostics and return no template source.
-`:go` remains rejected with Go code generation retired (decision-7). Merge
-`jade.RuntimeFuncMap()` before parsing emitted source because filter output is
-emitted through `safeHTML`. See
-[`docs/compiler-api.md`](docs/compiler-api.md#filters) for the full contract.
-
-### XML output
-
-XML templates compile in an explicit output mode, orthogonal to the single Go
-expression language:
-
-```go
-compiler := jade.New(viewsFS, jade.WithOutputMode(jade.OutputXML))
-compiled, err := compiler.Compile("feed.pug", source)
-```
-
-`doctype xml` emits `<?xml version="1.0" encoding="utf-8"?>` as a real
-processing instruction. Static and dynamic text and attribute values are
-escaped with `encoding/xml` rules through the `xmlText`/`xmlAttr` helpers in
-`jade.RuntimeFuncMap()`; raw lines and raw includes stay trusted raw XML.
-HTML-only constructs that html/template cannot faithfully represent in XML
-(`script`/`style` elements, nested tags/raw content in `title`/`textarea`,
-filters, `&attributes`, invalid XML names, and `doctype xml` in HTML mode)
-fail with source-located diagnostics. See
-[`docs/compiler-api.md`](docs/compiler-api.md#xml-output) for the supported
-subset and the trusted-raw boundary.
-
-### Trusted output (`!{}` and `!=`)
-
-`html/template` owns escaping. `#{expr}` and `= expr` keep its contextual
-escaping. The unescaped forms are an explicit escape hatch (decision-14):
-
-```pug
-p Escaped: #{Markup}
-p Escaped code: = Markup
-p Trusted: !{Markup}
-p Trusted code: != Markup
-```
-
-`!{}` and `!=` emit `{{ safeHTML (...) }}`. `jade.SafeHTML` marks the value as
-`template.HTML`, so `jade.RuntimeFuncMap()` must be merged before the emitted
-source is parsed:
-
-```go
-tmpl := template.New("page").Funcs(jade.RuntimeFuncMap())
-tmpl, err = tmpl.Parse(compiled)
-```
-
-`template.HTML` values remain accepted by `=`/`#{}`, because html/template
-already honours the type. The marker is blunt: a plain string passed to `!{}`
-renders as markup. Treat those forms as trusted app code.
-
-Contexts stay context-escaped. In `script`/`style` html/template JS/CSS-escapes
-the value; for trusted JSON in a script block keep `template.JS` and use `#{}`
-(html/template honours `template.JS` in a JS context, while `safeHTML` is an
-HTML-text marker). In an attribute value html/template still applies its
-attribute-context escaper, so a dynamic unescaped attribute cannot inject live
-markup. A quoted attribute *literal* with `!=` is author-written static text
-and is emitted as written, because there is no dynamic value to mark. Repeated
-attributes merge with a space, and an explicit `!=` fragment marks the merged
-value trusted. Quoted attribute values also support server-side interpolation:
-`#{expr}` stays contextually escaped in the attribute, `!{expr}` uses
-`safeHTML` but remains restricted by html/template's attribute-context escaper,
-and ordinary quoted client values without a sigil stay opaque (decision-15).
-Unclosed, empty or malformed attribute interpolation is a source-located
-diagnostic; a backtick value keeps `#{}`/`!{}` literal when those characters are
-intended. A backslash escapes interpolation in text and quoted attribute values:
-`\#{expr}` and `\!{expr}` drop the backslash and render the literal
-interpolation text without evaluating it; an unterminated escape is a
-source-located diagnostic.
-
-### Expressions
-
-Templates use one Go expression language, translated to `html/template`
-helpers. Bare identifiers resolve to the data root (`Title` -> `.Title`),
-`$name` stays a template variable, loop and mixin names bind to `$` variables,
-and bracket access becomes `index`/`slice`:
+Templates use one Go expression language. Bare identifiers resolve to the data
+root, `$name` is a template variable, and loop/mixin bindings become `$`
+variables.
 
 ```pug
 h1= Title
@@ -244,50 +121,264 @@ each val, key in Items
 a(href=Settings["Home"] title=Count > 2 ? "many" : "few")= Upper(User.Name)
 ```
 
-Arithmetic (`+ - * / %`), comparisons, boolean logic, unary `! - +`,
-selectors, calls, a simple ternary and index/slice are supported; closures,
-statements and composite literals are source-located diagnostics. Arithmetic
-uses Go types: there is no JavaScript coercion. Emitted source needs the
-documented runtime helpers plus your app funcs:
+Supported:
+
+- arithmetic: `+ - * / %`
+- comparisons: `== != < <= > >=`
+- boolean logic: `&& || !`
+- unary `+ -` and parentheses
+- field/index selectors and function/method calls
+- a simple ternary: `cond ? yes : no`
+- bracket access: `Items[0]`, `Settings["Home"]` (translated to `index`/`slice`)
+
+Not supported: closures, statements, composite/array literals, JavaScript
+truthiness or coercion. Arithmetic follows Go types: mixed numeric types are
+errors rather than silently coerced.
+
+Emitted source relies on `jade.RuntimeFuncMap()` plus your app funcs:
 
 ```go
-tmpl := template.New("page").Funcs(jade.RuntimeFuncMap()).Funcs(appFuncs)
+tmpl := template.New("page").
+	Funcs(jade.RuntimeFuncMap()).
+	Funcs(appFuncs)
 tmpl, err = tmpl.Parse(compiled)
 ```
 
-See [`docs/compiler-api.md`](docs/compiler-api.md#expressions) for the
-translation table, `RuntimeFuncMap` contract and unsupported expressions.
+## Templates and attributes
 
-Attribute spread uses the same expression language and a Go map with string
-keys; the emitted source needs `spreadAttrs` and `list` from
-`jade.RuntimeFuncMap()`:
+```pug
+doctype html
+html(lang="en")
+  body
+    h1.title#main= Title
+    a(href=URL title=Label)= LinkText
+    input(type="checkbox" checked)
+```
+
+- Literal attributes, Go-expression attributes, and literal boolean attributes
+  (`checked`, `checked=false`) are supported.
+- Literal `#id` and `.class` shorthand is supported. Interpolated shorthand
+  (`.class-#{name}`) is not.
+- Quoted attribute values remain opaque for HTMX, Alpine, and Tailwind:
+
+```pug
+button(
+  hx-post="/items/save"
+  hx-target="#result"
+  hx-on::after-request="refresh()"
+  x-data="{ open: false }"
+  @click="open = !open"
+  :class="open ? 'bg-slate-900' : 'bg-slate-100'"
+  class="rounded-md px-3 py-2 hover:bg-slate-800 data-[state=open]:block"
+)
+```
+
+The compiler never evaluates or rewrites those client-side expressions.
+`#{...}` and `!{...}` inside quoted attributes are explicit server interpolation:
+
+```pug
+a(href="/items/#{Item.ID}" class="item item-#{Item.Kind}")= Item.Name
+```
+
+`#{...}` is attribute-context escaped. `!{...}` goes through `safeHTML` but
+remains restricted by `html/template`'s attribute-context escaper. Backslash
+escapes are literal: `\#{...}` and `\!{...}` render the interpolation text
+without evaluating it.
+
+### Attribute spread
 
 ```pug
 div.foo(data-bar="foo")&attributes(Attrs)
 ```
 
-`class` values join with spaces, a spread `id` overrides the tag id (later
-spreads win; false/nil removes it), `true` renders `name="name"`, false/nil
-omits, and values are attribute-escaped with unsafe URL schemes defanged.
-Statically non-map literals fail compilation; dynamic non-map values fail
-execution through `spreadAttrs`. See
-[`docs/compiler-api.md`](docs/compiler-api.md#attributes) for the full rules.
+`Attrs` must be a Go map with string keys (`map[string]string`, `map[string]any`,
+or a named string-key type). `class` values merge with spaces; a spread `id`
+overrides the tag id (later spreads win; `false`/`nil` removes it); other keys
+are last-write-wins; `true` renders `name="name"`; false/nil omits. Non-map
+values, non-string keys, and invalid attribute names fail with an error.
 
-### Diagnostics
+## Interpolation and trusted output
 
-A compile failure is a source-located `*jade.Error` that names the Pug
-template, the 1-based line and, where practical, the column:
+`html/template` owns escaping. Escaped forms are the default; unescaped forms
+are an explicit escape hatch.
+
+```pug
+p Escaped: #{Markup}
+p Escaped code: = Markup
+p Trusted: !{Markup}
+p Trusted code: != Markup
+```
+
+- `#{}` and `=` keep `html/template`'s contextual escaping.
+- `!{}` and `!=` emit through `jade.SafeHTML`, which marks the value as
+  `template.HTML`; merge `jade.RuntimeFuncMap()` before parsing.
+- `SafeHTML` is deliberately blunt: a plain string passed to `!{}` renders as
+  markup. Treat unescaped forms, raw HTML lines, and raw includes as trusted app
+  code.
+- In `script`/`style` contexts `html/template` JS/CSS-escapes the value. For
+  trusted JSON in a script block, keep the value as `template.JS` and use `#{}`
+  or `=`, not `!{}`.
+- In attribute values, `html/template` still applies its attribute-context
+  escaping; dynamic unescaped attributes cannot inject live markup.
+- A backslash escapes interpolation in text and quoted attributes:
+  `\#{expr}` and `\!{expr}` render literally and are never evaluated.
+
+## Control flow
+
+```pug
+if User.Admin
+  p Admin
+else if User.Member
+  p Member
+else
+  p Guest
+
+unless Hidden
+  p Visible
+
+each val, key in Items
+  li(data-key=key)= val
+else
+  p No items
+
+case Kind
+  when "guide"
+    p Guide
+  when "reference"
+    p Reference
+  default
+    p Other
+```
+
+`case` is compiled to an equality chain over one captured value. It uses Go
+`eq` semantics — no JavaScript fallthrough or coercion.
+
+## Mixins
+
+```pug
+mixin card(title, ...items)
+  section.card
+    h2= title
+    if block
+      block
+    each item in items
+      p= item
+
++card("Hello", "one", "two")
+  p Caller content
+```
+
+- Mixins take fixed arguments, trailing rest parameters (`...items`), and an
+  optional caller block (`block`).
+- `if block` / `unless block` fold at compile time; a declared `block` binding
+  keeps ordinary meaning.
+- Blocks can be nested and forwarded; block content binds in the caller scope.
+- Arity errors, malformed rest declarations, and block misuse are source-located
+  diagnostics.
+
+## Includes and layouts
+
+```pug
+include partials/head
+
+extends layouts/base
+
+block content
+  p Page body
+
+block append scripts
+  script(src="/js/page.js")
+```
+
+- Paths resolve relative to the including template over the compiler's `fs.FS`.
+- Extensionless paths prefer `.pug`, then `.jade`.
+- `.pug` and `.jade` includes are parsed and composed.
+- `.js`, `.css`, `.tpl`, and `.md` includes are copied verbatim.
+- Missing includes, include cycles, and `extends` cycles are source-located
+  diagnostics.
+- Every `.pug`/`.jade` file is an ordinary template. There is no page/include
+  marker or routing metadata; the caller chooses what to render.
+
+### FS-aware compiler
+
+`jade.New` builds a compiler over a caller-supplied `fs.FS`, so embedded or
+overlaid templates work without the OS filesystem:
+
+```go
+compiler := jade.New(viewsFS) // or jade.New(viewsFS, jade.WithDir("views"))
+
+compiled, err := compiler.Compile("pages/home.pug", source)
+if err != nil {
+	panic(err)
+}
+
+// Bind to a standard preprocessor shape.
+type Preprocessor func(name string, source []byte) (string, error)
+var preprocess Preprocessor = compiler.Preprocess
+```
+
+The compiler is safe for concurrent use when its options and filters are safe.
+`Parse`/`Preprocess` use the OS filesystem (`ReadFunc`) for includes; use
+`New(fsys)` for `embed.FS`, `os.DirFS`, or merged overlays.
+
+## Filters
+
+Filters are server-side Go code that runs at compile time, never JavaScript in
+the browser.
+
+```pug
+:markdown
+  # Heading
+
+  Some **Markdown**.
+```
+
+`:markdown` is built in and renders CommonMark using goldmark in safe mode
+(raw HTML in Markdown is omitted). Its output is inserted as trusted HTML
+through `safeHTML`.
+
+Register custom filters per compiler:
+
+```go
+compiler := jade.New(viewsFS,
+	jade.WithFilter("badge", func(in jade.FilterInput) (template.HTML, error) {
+		return template.HTML("<span class=\"badge\">" + strings.ToUpper(in.Body) + "</span>"), nil
+	}),
+)
+```
+
+`WithFilter` registers/replaces one filter; `WithFilters` copies a map. The
+registry has no mutable global state. Unknown filters and filter errors are
+source-located diagnostics. `:go` is retired with Go code generation and remains
+rejected even if registered.
+
+## XML output
+
+XML is an explicit output mode, orthogonal to the expression language:
+
+```go
+compiler := jade.New(viewsFS, jade.WithOutputMode(jade.OutputXML))
+compiled, err := compiler.Compile("feed.pug", source)
+```
+
+In XML mode `doctype xml` emits a real `<?xml version="1.0" encoding="utf-8"?>`
+processing instruction. Static and dynamic text and attributes are escaped
+with `encoding/xml` through the `xmlText`/`xmlAttr` helpers in
+`jade.RuntimeFuncMap()`. HTML-only constructs that cannot be faithfully
+represented in XML (`script`/`style` elements, nested/raw content in
+`title`/`textarea`, filters, `&attributes`, invalid XML names, and
+`doctype xml` in HTML mode) fail with source-located diagnostics. Raw lines,
+raw includes, and `!=`/`!{}` remain trusted raw output whose well-formedness is
+the author's responsibility.
+
+## Diagnostics
+
+Compile failures are `*jade.Error` values with the template name, 1-based line,
+and where practical column:
 
 ```text
 views/page.pug:2:9: while is not supported; use each ... in ... for iteration
 ```
-
-Malformed indentation, unsupported constructs, missing includes, include and
-`extends` cycles and malformed expressions are reported this way. A failed
-compile returns no template source, so a caller can never render a half-built
-template, and the emitted `html/template` source never contains compiler error
-text. Panics are converted into diagnostics instead of escaping `Parse`; the
-`FuzzParse` target keeps that contract honest:
 
 ```go
 var diag *jade.Error
@@ -296,42 +387,101 @@ if errors.As(err, &diag) {
 }
 ```
 
-```bash
-go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
+`Error` also exposes an optional `Err` cause (for example `fs.ErrNotExist` for a
+missing include). A failed compile returns no template source, and the emitted
+`html/template` source never contains compiler error text. The parser is
+fuzz-tested to turn malformed input and internal panics into diagnostics.
+
+## API summary
+
+```go
+// Package-level entry points (OS filesystem for includes).
+func Parse(name string, source []byte) (string, error)
+func Preprocess(name string, source []byte) (string, error)
+func ParseFile(name string) (string, error)
+func ParseWithFileSystem(name string, source []byte, fs http.FileSystem) (string, error)
+func ParseFileFromFileSystem(name string, fs http.FileSystem) (string, error)
+
+// FS-aware compiler.
+func New(fsys fs.FS, opts ...Option) *Compiler
+func WithDir(dir string) Option
+func WithOutputMode(mode OutputMode) Option // OutputHTML (default), OutputXML
+func WithFilter(name string, filter Filter) Option
+func WithFilters(filters map[string]Filter) Option
+func (c *Compiler) Compile(name string, source []byte) (string, error)
+func (c *Compiler) Preprocess(name string, source []byte) (string, error)
+
+// Runtime helpers and diagnostics.
+func SafeHTML(v any) template.HTML
+func RuntimeFuncMap() template.FuncMap
+
+type Error struct {
+	Name string
+	Line int
+	Col  int
+	Msg  string
+	Err  error
+}
+
+type FilterInput struct {
+	Body      string
+	Args      string
+	Subfilter string
+}
+
+type Filter func(FilterInput) (template.HTML, error)
 ```
 
-## Backlog
+`RuntimeFuncMap()` returns a fresh map containing `safeHTML`, arithmetic and
+ternary helpers (`add`, `sub`, `mul`, `div`, `mod`, `neg`, `pos`, `ternary`),
+`list`, `spreadAttrs`, `xmlText`, and `xmlAttr`. `html/template` built-ins
+(`eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`, `not`, `index`, `slice`,
+`len`) are used directly.
 
-This repository uses [Backlog.md](backlog/config.yml). Compiler work only —
-consumer adoption lives in the consumer repository.
+## Supported subset and limitations
 
-```bash
-backlog task list --plain
-backlog milestone list --plain
-backlog decision list --plain
-```
+Supported:
 
-The milestones map to the PLAN phases:
+- HTML doctypes and legacy/XHTML doctype variants; XML doctype in XML mode.
+- Tags, void tags, literal `.class`/`#id` shorthand, attributes, text, piped
+  text, long text, comments, raw HTML lines, `script.`/`style.` blocks.
+- One Go expression language: operators, comparisons, boolean logic, selectors,
+  calls, simple ternary, bracket index/slice.
+- `if`/`unless`/`else if`/`else`, `each`/`for` with key/value and `else`,
+  `case`/`when`/`default`.
+- Mixins with arguments, rest parameters, and blocks; `include`; `extends`/
+  `block`/`append`/`prepend`.
+- Attribute spread, attribute-value interpolation, escaped interpolation,
+  HTMX/Alpine/Tailwind opaque attributes.
+- Server-side filters (`:markdown` plus per-compiler custom filters) and XML
+  output mode.
 
-- Fork hygiene
-- Parser parity
-- HTML renderer
-- Pug 3 gaps
-- Compiler API
-- Docs and release
+Not supported:
 
-## Agent workflow
+- JavaScript execution or JavaScript expression semantics.
+- Full Pug 3 compatibility; the compiler implements an honest documented subset.
+- `while` loops (v1 diagnostic; future Lua L2/L3 work).
+- Unbuffered `-` code blocks (v1 diagnostic; future Lua L2/L3 work).
+- Go code generation (`cmd/jade` mode is retired).
+- A page/include marker or routing metadata.
+- View-engine features: template discovery, caching, data files, Lua/Teal/Fennel
+  integration, HTTP serving, and site rendering belong to the consumer.
 
-The repo-local Backlog workflows live under `.agents/skills/`:
+## Escaping and security model
 
-- `ship-backlog-task` — implement exactly one ticket through review and one
-  commit.
-- `drive-backlog-run` — owner-invoked orchestration of a bounded milestone run.
-- `groom-backlog` — owner-invoked, report-first backlog reconciliation.
-
-The consumer repository's package/generator/manpage/release skills are
-intentionally not copied: they encode consumer-specific conventions. Compiler
-work here uses the PLAN and the compiler API contract instead.
+- **HTML output:** `html/template` performs contextual escaping for text,
+  attributes, URLs, JavaScript, CSS, and `srcset` contexts.
+- **Trusted output:** `!{}`, `!=`, `safeHTML`, raw HTML lines, raw includes,
+  custom filters, and Markdown output are trusted paths. Do not use untrusted
+  templates.
+- **Client-side JavaScript:** HTMX/Alpine expressions are emitted as opaque
+  attribute text and are never evaluated server-side. CSP and client-side
+  security remain the consumer's responsibility.
+- **XML mode:** XML escaping uses `encoding/xml`; it intentionally bypasses
+  HTML URL/CSS/JS filtering. Raw XML escape hatches are author-trusted.
+- **Markdown:** goldmark runs in safe mode, so raw HTML in Markdown is omitted.
+- **Templates are app code:** the compiler does not sandbox templates or
+  filters.
 
 ## Development
 
@@ -339,56 +489,50 @@ work here uses the PLAN and the compiler API contract instead.
 gofmt -l .
 go vet ./...
 go build ./...
-go test ./...
+go test -race ./...
 ```
 
-CI runs the same checks on pushes and pull requests.
-
-### Executable fixture suite
-
-The Pug fixtures under `testdata/v1`, `testdata/v2`, `testdata/each`,
-`testdata/frontend`, `testdata/compiler`, `testdata/matrix` and
-`testdata/expressions` are compiled to `html/template` source, parsed, executed
-with fixture data, and compared with the neighbouring `.html` golden. Partials
-are exercised through the include/extends fixture that uses them. Run the suite
-with one command:
+The fixture suite compiles `.pug` fixtures under `testdata/`, parses the
+emitted source with stdlib `html/template`, executes it with fixture data, and
+asserts rendered HTML. Run the full suite with `go test ./...`; run the
+golden-fixture tests alone with:
 
 ```bash
-go test ./...
+go test -run Fixtures ./...
 ```
 
-Use `go test -run Fixtures ./...` for the golden-fixture suite alone; the
-matrix coverage tests run as part of `go test ./...`.
-
-`testdata/unsupported` holds constructs outside the supported matrix; those
-tests assert a real compiler diagnostic instead of allowing silently wrong
-output. `jade_matrix_test.go` parses the `PLAN.md` §4.4 v1 support matrix and
-fails when a supported row has no execution fixture or a deferred/rejected row
-has no source-located diagnostic tied to its deferred task (m-6, or m-7 for Lua
-L2/L3). After an intentional
-output change, rewrite the upstream goldens with:
+Fuzz the parser contract with:
 
 ```bash
-go test -run TestUpstreamFixtures -update .
+go test -run FuzzParse -fuzz FuzzParse -fuzztime 60s .
 ```
+
+CI runs gofmt, vet, build, and `go test -race ./...` on pushes and pull
+requests.
+
+More design detail:
+
+- [`docs/compiler-api.md`](docs/compiler-api.md) — compiler API, expression,
+  attribute, filter, XML, and escaping contracts.
+- [`PLAN.md`](PLAN.md) — supported subset, architecture, and deferred work.
+- [`docs/decision-map.md`](docs/decision-map.md) — decision status and
+  rationale.
+- `backlog/` — implemented and deferred compiler work.
 
 ## Provenance and license
 
-This repository is a fork of Joker/jade at `2a11849` (2023), which is MIT
-licensed. The upstream `LICENSE.md` is preserved. The fork keeps the
-compile-to-`html/template` path and retires the Go-codegen command and its
-fixtures.
+This repository is a fork of [`github.com/Joker/jade`](https://github.com/Joker/jade)
+at `2a11849` (2023). The upstream `LICENSE.md` is preserved (BSD 3-Clause).
+The fork keeps the compile-to-`html/template` architecture, replaces the
+expression/scope/emission layers, retires the Go-codegen command and fixtures,
+and adds executable tests, FS-aware compilation, diagnostics, filters, XML
+output, and the supported Pug-shaped subset.
 
 ## References
 
-- [PLAN.md](PLAN.md) — design, Pug subset, expression rules, risks.
-- [docs/decision-map.md](docs/decision-map.md) — decision statuses and grooming
-  questions.
-- [docs/compiler-api.md](docs/compiler-api.md) — compiler API, expression
-  language and behavior contract.
-- Consumer adapters and adoption are tracked in the consumer repository, not
-  here.
+- [Pug language reference](https://pugjs.org/language/)
 - [Amber](https://github.com/eknkc/amber) — reference for compiling a
   Jade-like syntax and a Go expression subset to `html/template`; not a
   dependency.
-- [Pug language reference](https://pugjs.org/language/)
+- [goldmark](https://github.com/yuin/goldmark) — CommonMark renderer used by
+  the built-in `:markdown` filter.
